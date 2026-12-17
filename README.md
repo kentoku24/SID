@@ -1,5 +1,7 @@
 # SID
 
+[![SID demo video (click to watch on YouTube)](https://img.youtube.com/vi/FhVtRFA5GEg/maxresdefault.jpg)](https://youtu.be/FhVtRFA5GEg)
+
 An agent that operates an Android virtual machine with DeepSeek-V4.1-Flash-1214, plus a web UI to watch and control the phone from your tailnet.
 
 - Android 15 (with Play Store) on the Android Emulator (QEMU/KVM), inside Docker
