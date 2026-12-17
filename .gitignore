@@ -1,0 +1,5 @@
+sdk/
+avd/
+data/
+.env
+__pycache__/
