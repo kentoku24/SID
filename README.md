@@ -80,7 +80,7 @@ browser ──tailnet──> container "sid" (only the web port is published)
 
 macOS:
 browser ──tailnet──> sid/server.py on the host ──> Android Emulator on the host
-                          └──── loopback TCP ───> container "sid-pc"
+                          └── loopback token TCP ─> container "sid-pc"
 ```
 
 | Directory | Contents |
@@ -116,11 +116,11 @@ This has been tested with the real model at a threshold of 6000 tokens, not yet 
 
 ## Virtual PC
 
-A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender, Firefox and a terminal. x86_64 uses the official Blender 4.5 LTS build; arm64 uses Ubuntu's Blender package and the official Firefox Linux arm64 build because Blender does not publish Linux arm64 tarballs. It is shown next to the phone in the web UI, and both can be used at the same time.
+A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender, Firefox and a terminal. x86_64 uses the official Blender 4.5 LTS build; arm64 uses Ubuntu's Blender package because Blender does not publish Linux arm64 tarballs. It is shown next to the phone in the web UI, and both can be used at the same time.
 
 - SID can click and type on it, run shell commands (`pc_run`) and run Python inside the open Blender window (`blender_python`).
 - Files live in `pchome/`, which is `/home/sid` inside the PC.
 - Rendering is done on the CPU (Mesa llvmpipe, Cycles on CPU). The container is limited to 16 CPUs and 32 GB by default, capped to what Docker reports as available; override with `SID_PC_CPUS` and `SID_PC_MEMORY` in `.env`.
-- On Linux SID reaches it over a Unix socket in `data/pcsock/`, so it publishes no port. On macOS Unix sockets cannot cross the Docker Desktop VM boundary, so it listens on `127.0.0.1:8765` instead.
+- On Linux SID reaches it over a Unix socket in `data/pcsock/`, so it publishes no port. On macOS Unix sockets cannot cross the Docker Desktop VM boundary, so it listens on `127.0.0.1:8765` with a random bearer token in `data/pcd.token` instead.
 - **The agent can run any command inside this container**, which has network access, including to services on the host that listen on all interfaces. Nothing from the host is mounted except `pchome/` and the socket directory.
-- `./run.sh restart` leaves a running PC alone. Use `./run.sh restart-pc` to recreate it (unsaved work is lost).
+- `./run.sh restart` leaves a running PC alone. Use `./run.sh restart-pc` to recreate it (unsaved work is lost). On macOS this also restarts a running host server so a changed `SID_PCD_PORT` is applied consistently.

@@ -13,6 +13,7 @@ from pc import PC
 class PCTest(unittest.IsolatedAsyncioTestCase):
     async def test_request_uses_configured_http_url(self):
         async def ok(request):
+            self.assertEqual(request.headers.get("Authorization"), "Bearer pc-token")
             return web.json_response({"ok": True})
 
         app = web.Application()
@@ -23,7 +24,7 @@ class PCTest(unittest.IsolatedAsyncioTestCase):
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
         try:
-            with patch.dict(os.environ, {"SID_PC_URL": f"http://127.0.0.1:{port}"}):
+            with patch.dict(os.environ, {"SID_PC_URL": f"http://127.0.0.1:{port}", "SID_PC_TOKEN": "pc-token"}):
                 pc = PC()
                 self.assertEqual(await pc.request("GET", "/ok"), {"ok": True})
                 if pc._session:

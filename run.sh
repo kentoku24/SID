@@ -1,13 +1,20 @@
 #!/bin/bash
 # ./run.sh [start|stop|restart|restart-pc|logs|status]
 set -e
-SCRIPT=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$0")
+if command -v realpath >/dev/null 2>&1; then
+  SCRIPT=$(realpath "$0")
+elif command -v perl >/dev/null 2>&1; then
+  SCRIPT=$(perl -MCwd=abs_path -e 'print abs_path(shift)' "$0")
+else
+  SCRIPT=$0
+fi
 cd "$(dirname "$SCRIPT")"
 [ -f .env ] && . ./.env
 PORT=${SID_PORT:-8620}
 IP=$(tailscale ip -4 | head -1)
 NAME=$(hostname)
-FQDN=$(tailscale status --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
+FQDN=$(tailscale status --json | sed -n 's/.*"DNSName": "\([^"]*\)".*/\1/p' | head -1)
+FQDN=${FQDN%.}
 IS_MAC=$([ "$(uname)" = Darwin ] && echo 1 || echo "")
 PCD_PORT=${SID_PCD_PORT:-8765}
 case $(uname -m) in
@@ -42,26 +49,9 @@ start_pc() {
     --platform "$PC_PLATFORM" --cpus "$pc_cpus" --memory "$pc_memory" --security-opt no-new-privileges
     -e TZ=Asia/Tokyo -v "$PWD/pchome":/home/sid -v "$PWD/data/pcsock":/run/sid)
   if [ "$IS_MAC" ]; then
-    args+=(-e SID_PCD_PORT="$PCD_PORT" -p "127.0.0.1:$PCD_PORT:$PCD_PORT")
+    args+=(-e SID_PCD_PORT="$PCD_PORT" -e SID_PCD_TOKEN="$(mac_pc_token)" -p "127.0.0.1:$PCD_PORT:$PCD_PORT")
   fi
   docker "${args[@]}" sid-pc:latest >/dev/null
-}
-
-mac_java() {
-  command -v java >/dev/null 2>&1 && return
-  if [ -x /usr/libexec/java_home ]; then
-    JAVA_HOME=$(/usr/libexec/java_home 2>/dev/null || true)
-    if [ -n "$JAVA_HOME" ]; then
-      export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
-      return
-    fi
-  fi
-  for j in /opt/homebrew/opt/openjdk@21 /opt/homebrew/opt/openjdk /usr/local/opt/openjdk@21 /usr/local/opt/openjdk; do
-    if [ -x "$j/bin/java" ]; then
-      export JAVA_HOME=$j PATH="$j/bin:$PATH"
-      return
-    fi
-  done
 }
 
 mac_android_home() {
@@ -79,7 +69,6 @@ mac_android_home() {
 }
 
 mac_setup() {
-  mac_java
   ANDROID_HOME=$(mac_android_home)
   export ANDROID_HOME
   export ANDROID_SDK_ROOT=$ANDROID_HOME
@@ -105,19 +94,73 @@ mac_setup() {
   .venv/bin/python -m grpc_tools.protoc -I "$ANDROID_HOME/emulator/lib" --python_out=data/proto --grpc_python_out=data/proto emulator_controller.proto
 }
 
-pid_alive() {
-  [ -f "$1" ] && kill -0 "$(cat "$1" 2>/dev/null)" 2>/dev/null
+pid_matches() {
+  [ -f "$1" ] || return 1
+  pid=$(cat "$1" 2>/dev/null) || return 1
+  [ -n "$pid" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  cmd=$(ps -p "$pid" -o command= 2>/dev/null) || return 1
+  case $cmd in
+    *"$2"*) return 0 ;;
+  esac
+  return 1
+}
+
+server_alive() {
+  pid_matches data/server.pid "sid/server.py"
+}
+
+emulator_alive() {
+  pid_matches data/emulator.pid "qemu-system" && pid_matches data/emulator.pid "-avd sid"
+}
+
+stop_pid_file() {
+  file=$1
+  check=$2
+  [ -f "$file" ] || return
+  pid=$(cat "$file" 2>/dev/null || true)
+  if [ -n "$pid" ] && "$check"; then
+    for _ in $(seq 1 50); do
+      "$check" || break
+      sleep 0.1
+    done
+    "$check" && kill -9 "$pid" 2>/dev/null || true
+  fi
+  rm -f "$file"
+}
+
+mac_pc_token() {
+  token_file=data/pcd.token
+  token=""
+  if [ "$(docker inspect -f '{{.State.Running}}' sid-pc 2>/dev/null)" = true ]; then
+    token=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' sid-pc 2>/dev/null | sed -n 's/^SID_PCD_TOKEN=//p' | head -1)
+  fi
+  [ -n "$token" ] || [ ! -s "$token_file" ] || token=$(cat "$token_file")
+  [ -n "$token" ] || token=$(openssl rand -hex 32)
+  if [ "$(cat "$token_file" 2>/dev/null || true)" != "$token" ]; then
+    (umask 077; printf '%s\n' "$token" > "$token_file")
+  fi
+  chmod 600 "$token_file"
+  printf '%s\n' "$token"
+}
+
+mac_pc_port() {
+  port=""
+  if [ "$(docker inspect -f '{{.State.Running}}' sid-pc 2>/dev/null)" = true ]; then
+    port=$(docker inspect -f '{{range $p, $bindings := .NetworkSettings.Ports}}{{range $bindings}}{{.HostPort}}{{end}}{{end}}' sid-pc 2>/dev/null || true)
+  fi
+  echo "${port:-$PCD_PORT}"
 }
 
 mac_emulator_token() {
-  pid_alive data/emulator.pid || return 1
+  emulator_alive || return 1
   discovery="$HOME/Library/Caches/TemporaryItems/avd/running/pid_$(cat data/emulator.pid).ini"
   [ -f "$discovery" ] || return 1
   sed -n 's/^grpc.token=//p' "$discovery"
 }
 
 mac_start_emulator() {
-  pid_alive data/emulator.pid && return
+  emulator_alive && return
   rm -f data/emulator.pid "$ANDROID_AVD_HOME/sid.avd"/*.lock
   [ -f data/emulator.log ] && mv data/emulator.log "data/emulator.$(date -r data/emulator.log +%Y%m%d-%H%M%S).log"
   ls -t data/emulator.*.log 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old"; done
@@ -147,16 +190,18 @@ mac_emulator_target() {
 }
 
 mac_start_server() {
-  pid_alive data/server.pid && return
+  server_alive && return
   token=$(mac_emulator_token || true)
   if [ -z "$token" ]; then
     echo "Android emulator gRPC token is not available" >&2
     return 1
   fi
   [ -f data/server.log ] && mv data/server.log "data/server.$(date -r data/server.log +%Y%m%d-%H%M%S).log"
+  pc_port=$(mac_pc_port)
   SID_PORT="$PORT" SID_BIND_HOST="$IP" SID_LLM_KEY="${SID_LLM_KEY:-}" SID_COMPACT_TOKENS="${SID_COMPACT_TOKENS:-65536}" \
     SID_LLM_URL="${SID_LLM_URL:-http://127.0.0.1:8101/v1}" SID_MODEL="${SID_MODEL:-deepseek-v4.1-flash}" \
-    SID_ALLOWED_HOSTS="$IP:$PORT,$NAME:$PORT,$FQDN:$PORT" SID_PC_URL="http://127.0.0.1:$PCD_PORT" \
+    SID_ALLOWED_HOSTS="$IP:$PORT,$NAME:$PORT,$FQDN:$PORT" SID_PC_URL="http://127.0.0.1:$pc_port" \
+    SID_PC_TOKEN="$(mac_pc_token)" \
     SID_GRPC_TARGET="${SID_GRPC_TARGET:-$(mac_emulator_target)}" SID_GRPC_TOKEN="$token" GRPC_ENABLE_FORK_SUPPORT=0 \
     PATH="$ANDROID_HOME/platform-tools:$PATH" \
     nohup .venv/bin/python -u sid/server.py > data/server.log 2>&1 &
@@ -181,22 +226,14 @@ start_mac() {
 }
 
 stop_mac_processes() {
-  if pid_alive data/server.pid; then
+  if server_alive; then
     kill "$(cat data/server.pid)" 2>/dev/null || true
   fi
-  if pid_alive data/emulator.pid; then
+  if emulator_alive; then
     "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$(cat data/emulator.pid)" 2>/dev/null || true
   fi
-  for f in data/server.pid data/emulator.pid; do
-    [ -f "$f" ] || continue
-    pid=$(cat "$f")
-    for _ in $(seq 1 50); do
-      kill -0 "$pid" 2>/dev/null || break
-      sleep 0.1
-    done
-    kill -9 "$pid" 2>/dev/null || true
-    rm -f "$f"
-  done
+  stop_pid_file data/server.pid server_alive
+  stop_pid_file data/emulator.pid emulator_alive
 }
 
 start_linux() {
@@ -236,7 +273,17 @@ stop() {
 case "${1:-start}" in
   start) start ;;
   stop) stop ;;
-  restart-pc) ensure_pc_image; docker rm -f sid-pc >/dev/null 2>&1 || true; mkdir -p pchome data/pcsock; start_pc ;;
+  restart-pc)
+    ensure_pc_image
+    docker rm -f sid-pc >/dev/null 2>&1 || true
+    mkdir -p pchome data/pcsock
+    start_pc
+    if [ "$IS_MAC" ] && server_alive; then
+      kill "$(cat data/server.pid)" 2>/dev/null || true
+      stop_pid_file data/server.pid server_alive
+      mac_start_server
+    fi
+    ;;
   restart)
     if [ "$IS_MAC" ]; then
       ANDROID_HOME=$(mac_android_home)
@@ -252,8 +299,8 @@ case "${1:-start}" in
     ;;
   status)
     if [ "$IS_MAC" ]; then
-      echo "emulator: $(pid_alive data/emulator.pid && echo running || echo stopped)"
-      echo "server: $(pid_alive data/server.pid && echo running || echo stopped)"
+      echo "emulator: $(emulator_alive && echo running || echo stopped)"
+      echo "server: $(server_alive && echo running || echo stopped)"
       docker ps -a --filter name=^sid-pc$
     else
       docker ps -a --filter name=^sid$

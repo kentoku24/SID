@@ -1,6 +1,7 @@
-"""Control daemon of the virtual PC. Listens on a Unix socket shared with the SID container: no network port."""
+"""Control daemon of the virtual PC. Uses a shared Unix socket on Linux, or token-authenticated TCP on macOS."""
 import asyncio
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -10,6 +11,7 @@ from aiohttp import web
 from PIL import ImageGrab
 
 SOCKET = "/run/sid/pcd.sock"
+TOKEN = os.environ.get("SID_PCD_TOKEN", "")
 BUTTONS = {"left": 1, "middle": 2, "right": 3}
 input_lock = asyncio.Lock()
 frame = {"seq": 0, "hash": b"", "jpeg": b""}
@@ -142,10 +144,19 @@ async def windows(request):
     return web.json_response({"windows": [t for t in titles if t not in ("Desktop", "xfce4-panel")], "active": active})
 
 
-app = web.Application(client_max_size=4 << 20)
+@web.middleware
+async def token_guard(request, handler):
+    authorization = request.headers.get("Authorization", "")
+    if TOKEN and not hmac.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode()):
+        raise web.HTTPForbidden(text="invalid PC token")
+    return await handler(request)
+
+
+app = web.Application(middlewares=[token_guard], client_max_size=4 << 20)
 app.add_routes([web.get("/frame", get_frame), web.post("/input", do_input), web.post("/run", shell),
                 web.post("/blender", blender), web.get("/windows", windows)])
-if os.environ.get("SID_PCD_PORT"):
-    web.run_app(app, host="0.0.0.0", port=int(os.environ["SID_PCD_PORT"]), access_log=None)
-else:
-    web.run_app(app, path=SOCKET, access_log=None)
+if __name__ == "__main__":
+    if os.environ.get("SID_PCD_PORT"):
+        web.run_app(app, host="0.0.0.0", port=int(os.environ["SID_PCD_PORT"]), access_log=None)
+    else:
+        web.run_app(app, path=SOCKET, access_log=None)

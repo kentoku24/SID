@@ -14,21 +14,25 @@ case $(uname -m) in
 esac
 IMG=${SID_ANDROID_IMAGE:-system-images;android-35;google_apis_playstore;$ABI}
 
-if ! command -v java >/dev/null 2>&1; then
+java_works() {
+  command -v java >/dev/null 2>&1 && java -version >/dev/null 2>&1
+}
+
+if ! java_works; then
   if [ -x /usr/libexec/java_home ]; then
     JAVA_HOME=$(/usr/libexec/java_home 2>/dev/null || true)
     [ -n "$JAVA_HOME" ] && export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
   fi
-  if ! command -v java >/dev/null 2>&1; then
+  if ! java_works; then
     for j in /opt/homebrew/opt/openjdk@21 /opt/homebrew/opt/openjdk /usr/local/opt/openjdk@21 /usr/local/opt/openjdk; do
       if [ -x "$j/bin/java" ]; then
         export JAVA_HOME=$j PATH="$j/bin:$PATH"
-        break
+        java_works && break
       fi
     done
   fi
 fi
-if ! command -v java >/dev/null 2>&1; then
+if ! java_works; then
   echo "Java is required for the Android SDK tools" >&2
   exit 1
 fi
