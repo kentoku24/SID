@@ -1,5 +1,6 @@
 sdk/
 avd/
 data/
+pchome/
 .env
 __pycache__/

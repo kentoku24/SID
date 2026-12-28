@@ -2,7 +2,7 @@
 
 [![SID demo video (click to watch on YouTube)](https://img.youtube.com/vi/FhVtRFA5GEg/maxresdefault.jpg)](https://youtu.be/FhVtRFA5GEg)
 
-An agent that operates an Android virtual machine with DeepSeek-V4.1-Flash-1214, plus a web UI to watch and control the phone from your tailnet.
+An agent that operates an Android virtual machine and a virtual Linux PC with DeepSeek-V4.1-Flash-1214, plus a web UI to watch and control both from your tailnet.
 
 - Android 15 (with Play Store) on the Android Emulator (QEMU/KVM), inside Docker
 - Tool-calling agent that reads the UI tree and takes screenshots when it needs to see
@@ -78,6 +78,7 @@ browser ──tailnet──> container "sid" (only the web port is published)
 - **Parallel tool calls:** several actions in one turn, such as tap, type and Enter.
 - **Reasoning:** `reasoning_content` stays in the history so the model can follow multi-step work.
 - **Vision on demand:** the model normally gets a numbered list of UI elements. A screenshot is sent at the start of a task, when the list is too poor, or when the model asks for one. The server used during development reuses its prefix cache only while the set of images stays the same, so sending fewer images made steps much faster.
+- **Only what changed:** each screen (phone and PC) is sent in full once. After that SID waits for the screen to come to rest, compares it with what the model last saw, and sends only the changed rectangles with their positions (`sid/screen.py`). A full picture is sent again when most of the screen changed or the earlier pictures were compacted away. This applies to pictures; the phone's list of UI elements is still sent in full.
 - **Mid-conversation system messages:** for instructions sent while a task runs and for manual takeovers.
 
 ## Compaction and search
@@ -96,3 +97,14 @@ This has been tested with the real model at a threshold of 6000 tokens, not yet 
 
 - The emulator has crashed with a segmentation fault from time to time, for example on Play Store pages. It now runs with `-gpu swangle -feature -Vulkan`. Eight tries on a failing page passed after the change, but the root cause is unknown. After a crash the container restarts by itself, the conversation is lost, and earlier emulator logs are kept in `data/`.
 - If the model server runs out of GPU memory, SID retries. If errors persist, check the model server.
+
+## Virtual PC
+
+A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender 4.5 LTS, Firefox and a terminal. It is shown next to the phone in the web UI, and both can be used at the same time.
+
+- SID can click and type on it, run shell commands (`pc_run`) and run Python inside the open Blender window (`blender_python`).
+- Files live in `pchome/`, which is `/home/sid` inside the PC.
+- Rendering is done on the CPU (Mesa llvmpipe, Cycles on CPU). The container is limited to 16 CPUs and 32 GB (`SID_PC_CPUS`, `SID_PC_MEMORY` in `.env`).
+- SID reaches it over a Unix socket in `data/pcsock/`, so it publishes no port.
+- **The agent can run any command inside this container**, which has network access, including to services on the host that listen on all interfaces. Nothing from the host is mounted except `pchome/` and the socket directory.
+- `./run.sh restart` leaves a running PC alone. Use `./run.sh restart-pc` to recreate it (unsaved work is lost).

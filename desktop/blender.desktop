@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Blender
+Exec=blender --python /opt/sid/blender_bridge.py %f
+Icon=/opt/blender/blender.svg
+Categories=Graphics;
+Terminal=false

@@ -16,7 +16,14 @@
   button { cursor:pointer; } button:hover { border-color:var(--accent); }
   #nav button { flex:1; }
   input, textarea { flex:1; min-width:0; }
-  #chat { flex:1; display:flex; flex-direction:column; gap:8px; min-width:0; min-height:0; }
+  #pc { flex:2; display:flex; flex-direction:column; gap:8px; min-width:0; min-height:0; }
+  #desktop { flex:1; min-height:0; width:100%; object-fit:contain; object-position:top; touch-action:none; user-select:none; outline:none; border:1px solid var(--line); border-radius:12px; }
+  #desktop:focus { border-color:var(--accent); }
+  section { position:relative; } .close { position:absolute; top:4px; right:4px; z-index:2; padding:0 8px; opacity:.7; } .close:hover { opacity:1; }
+  .hidden { display:none !important; }
+  @media (min-width:761px) { #phone { flex:0 0 calc((100dvh - 130px) * .45); max-width:32vw; } #chat { max-width:none; } }
+  header button[aria-pressed=true] { border-color:var(--accent); }
+  #chat { min-width:300px !important; flex:1; display:flex; flex-direction:column; gap:8px; min-width:0; min-height:0; }
   header { display:flex; align-items:center; gap:8px; } header b { margin-right:auto; }
   #status { color:var(--dim); }
   #log { flex:1; overflow-y:auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
@@ -40,11 +47,12 @@
   .live { border:1px dashed var(--accent); border-radius:8px; padding:6px 10px; margin:4px 0; }
   .live .label { color:var(--accent); font-size:12px; }
   .live .think { color:var(--dim); font-size:12px; }
-  @media (max-width:760px) { body { flex-direction:column; height:auto; } #screen { height:72dvh; flex:none; } #log { min-height:40dvh; max-height:60dvh; } }
+  @media (max-width:760px) { body { flex-direction:column; height:auto; } #screen { height:72dvh; flex:none; } #log { min-height:40dvh; max-height:60dvh; } #pc { flex:none; } #desktop { flex:none; height:64vw; } #chat { min-width:0 !important; } }
 </style>
 </head>
 <body>
 <section id="phone">
+  <button class="close" data-close="phone" title="スマホを閉じる">×</button>
   <img id="screen" alt="Android画面" tabindex="0" draggable="false">
   <div class="row" id="nav">
     <button data-key="back" title="戻る">◀</button><button data-key="home" title="ホーム">●</button>
@@ -53,8 +61,13 @@
   </div>
   <form class="row" id="typeform"><input id="type" placeholder="端末に文字を入力(日本語可)"><button>入力</button></form>
 </section>
+<section id="pc">
+  <button class="close" data-close="pc" title="PCを閉じる">×</button>
+  <img id="desktop" alt="PC画面" tabindex="0" draggable="false">
+  <form class="row" id="pctype"><input id="pctext" placeholder="PCに文字を入力(日本語可)"><button>入力</button></form>
+</section>
 <section id="chat">
-  <header><b>SID</b><span id="status">接続中…</span><button id="stop">停止</button><button id="reset">新規会話</button></header>
+  <header><b>SID</b><button data-view="phone" aria-pressed="true">スマホ</button><button data-view="pc" aria-pressed="true">PC</button><span id="status">接続中…</span><button id="stop">停止</button><button id="reset">新規会話</button></header>
   <form class="row" id="memform"><input id="memq" placeholder="過去の記録を検索(圧縮された会話)"><button>検索</button></form>
   <div id="log"></div>
   <form class="row" id="taskform"><textarea id="task" rows="2" placeholder="SIDへの指示(Ctrl+Enterで送信。実行中の追加指示も可)"></textarea><button>送信</button></form>
@@ -65,17 +78,20 @@ const wsURL = path => (location.protocol === "https:" ? "wss://" : "ws://") + lo
 let control;
 const send = m => { if (control?.readyState === 1) { control.send(JSON.stringify(m)); return true; } return false; };
 
-function connectScreen() {
-  const ws = new WebSocket(wsURL("/ws/screen"));
+const panelOf = { screen: "phone", desktop: "pc" }, sockets = {};
+function connectScreen(id = "screen", path = "/ws/screen") {
+  if ($(panelOf[id]).classList.contains("hidden") || sockets[id]) return;  // a closed panel gets no stream
+  const ws = sockets[id] = new WebSocket(wsURL(path));
   ws.binaryType = "blob";
   ws.onmessage = e => {
-    const url = URL.createObjectURL(e.data), old = $("screen").src;
-    $("screen").onload = () => { if (old.startsWith("blob:")) URL.revokeObjectURL(old); };
-    $("screen").src = url;
+    const url = URL.createObjectURL(e.data), old = $(id).src;
+    $(id).onload = () => { if (old.startsWith("blob:")) URL.revokeObjectURL(old); };
+    $(id).src = url;
     ws.send("ok");
   };
-  ws.onclose = () => setTimeout(connectScreen, 2000);
+  ws.onclose = () => { sockets[id] = null; setTimeout(() => connectScreen(id, path), 2000); };
 }
+const screenPath = { screen: "/ws/screen", desktop: "/ws/screen/pc" };
 
 // Markdown -> DOM. Built with createElement/text nodes only: replies quote text from the screen, which must stay text.
 const tag = (name, ...kids) => { const el = document.createElement(name); el.append(...kids); return el; };
@@ -282,7 +298,68 @@ $("memform").onsubmit = async e => {
 $("stop").onclick = () => send({ type: "stop" });
 $("reset").onclick = () => send({ type: "reset" });
 
-connectScreen();
+// ---- virtual PC: mouse (all buttons, hover, wheel) and keyboard, sent as xdotool events ----
+const desktop = $("desktop");
+const pcSend = event => send({ type: "pc", event });
+function pcPoint(e) {
+  const r = desktop.getBoundingClientRect(), nw = desktop.naturalWidth || 1280, nh = desktop.naturalHeight || 800;
+  const s = Math.min(r.width / nw, r.height / nh), w = nw * s, h = nh * s;
+  const c = v => Math.min(Math.max(v, 0), 1);
+  return { x: c((e.clientX - r.left - (r.width - w) / 2) / w), y: c((e.clientY - r.top) / h) };  // top aligned
+}
+const BUTTON = ["left", "middle", "right"];
+let pcLast = 0;
+desktop.onpointerdown = e => {
+  if (e.button > 2) return;
+  e.preventDefault(); desktop.focus(); desktop.setPointerCapture(e.pointerId);
+  pcSend({ type: "down", button: BUTTON[e.button], ...pcPoint(e) });
+};
+desktop.onpointerup = e => { if (e.button <= 2) pcSend({ type: "up", button: BUTTON[e.button], ...pcPoint(e) }); };
+desktop.onpointermove = e => {
+  if (e.timeStamp - pcLast < (e.buttons ? 33 : 66)) return;
+  pcLast = e.timeStamp; pcSend({ type: "move", ...pcPoint(e) });
+};
+desktop.oncontextmenu = e => e.preventDefault();
+let pcWheel = 0;
+desktop.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.timeStamp - pcWheel < 60) return;
+  pcWheel = e.timeStamp;
+  pcSend({ type: "scroll", direction: e.deltaY > 0 ? "down" : "up", amount: 1, ...pcPoint(e) });
+}, { passive: false });
+const PCKEY = { Enter: "Return", Backspace: "BackSpace", Tab: "Tab", Escape: "Escape", Delete: "Delete", Home: "Home", End: "End",
+  PageUp: "Prior", PageDown: "Next", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", " ": "space" };
+desktop.onkeydown = e => {
+  if (e.isComposing || ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+  let key = PCKEY[e.key] || (/^F\d\d?$/.test(e.key) ? e.key : null);
+  // printable characters are sent as their Unicode keysym, so the browser's keyboard layout is respected
+  const chord = e.ctrlKey || e.altKey || e.metaKey;  // shortcuts use the lower case key plus "shift+"
+  if (!key && e.key.length === 1) key = /[a-z0-9]/i.test(e.key) ? (chord ? e.key.toLowerCase() : e.key)
+    : "U" + e.key.codePointAt(0).toString(16).padStart(4, "0");
+  if (!key) return;
+  e.preventDefault();
+  const shift = e.shiftKey && (e.key.length > 1 || e.key === " " || (chord && /[a-z]/i.test(e.key)));
+  const mods = (e.ctrlKey ? "ctrl+" : "") + (e.altKey ? "alt+" : "") + (e.metaKey ? "super+" : "") + (shift ? "shift+" : "");
+  pcSend({ type: "key", keys: mods + key });
+};
+$("pctype").onsubmit = e => { e.preventDefault(); if ($("pctext").value && pcSend({ type: "text", text: $("pctext").value })) $("pctext").value = ""; };
+
+document.querySelectorAll("[data-view]").forEach(b => {
+  const apply = on => {
+    b.setAttribute("aria-pressed", on); $(b.dataset.view).classList.toggle("hidden", !on);
+    const id = b.dataset.view === "phone" ? "screen" : "desktop";
+    if (on) connectScreen(id, screenPath[id]); else if (sockets[id]) sockets[id].close();
+  };
+  b.set = on => { localStorage.setItem("view-" + b.dataset.view, on); apply(on); };
+  b.onclick = () => b.set(b.getAttribute("aria-pressed") !== "true");
+  b.set0 = apply;
+});
+// × on each panel
+document.querySelectorAll("section .close").forEach(x => {
+  x.onclick = () => document.querySelector(`button[data-view=${x.dataset.close}]`).set(false);
+});
+document.querySelectorAll("[data-view]").forEach(b => b.set0(localStorage.getItem("view-" + b.dataset.view) !== "false"));
+
 connectControl();
 </script>
 </body>

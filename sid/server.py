@@ -8,6 +8,7 @@ from aiohttp import WSMsgType, web
 import memory
 from agent import Agent
 from device import KEYS, Device
+from pc import PC
 
 PORT = int(os.environ.get("SID_PORT", "8620"))
 ALLOWED_HOSTS = {h.strip() for h in os.environ.get("SID_ALLOWED_HOSTS", "").split(",") if h.strip()}
@@ -28,6 +29,10 @@ async def index(request):
     return web.FileResponse("/app/web/index.html", headers={"Cache-Control": "no-cache"})
 
 
+async def pc_shot(request):
+    return web.Response(body=request.app["pc"].jpeg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 async def shot(request):
     return web.Response(body=request.app["device"].jpeg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
@@ -38,12 +43,13 @@ async def memory_search(request):
 
 async def state(request):
     d, a = request.app["device"], request.app["agent"]
-    return web.json_response({"booted": d.booted, "running": a.running, "size": d.view, "frame": d.seq})
+    return web.json_response({"booted": d.booted, "running": a.running, "size": d.view, "frame": d.seq,
+                              "pc": request.app["pc"].online})
 
 
 async def screen_ws(request):
     """Server -> client: JPEG frames. The client acks each one, so slow links drop frames instead of lagging."""
-    device = request.app["device"]
+    device = request.app["pc" if request.path.endswith("/pc") else "device"]
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     sent = -1
@@ -62,7 +68,7 @@ async def screen_ws(request):
 
 async def control_ws(request):
     """Client -> server: input events. Server -> client: agent log."""
-    device, agent = request.app["device"], request.app["agent"]
+    device, agent, pc = request.app["device"], request.app["agent"], request.app["pc"]
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     queue = asyncio.Queue()
@@ -93,6 +99,10 @@ async def control_ws(request):
                     agent.stop()
                 elif kind == "reset":
                     agent.reset()
+                elif kind == "pc":
+                    await pc.input(**m["event"])
+                    if m["event"]["type"] != "move":
+                        agent.manual = agent.running
                 elif not device.booted:
                     continue
                 elif kind == "touch":
@@ -119,16 +129,18 @@ async def control_ws(request):
 
 async def startup(app):
     device = Device()
-    app["device"], app["agent"] = device, Agent(device)
+    pc = app["pc"] = PC()
+    app["device"], app["agent"] = device, Agent(device, pc)
     app["jobs"] = [asyncio.create_task(device.wait_boot()), asyncio.create_task(device.stream_forever()),
-                   asyncio.create_task(device.watch_rotation())]
+                   asyncio.create_task(device.watch_rotation()), asyncio.create_task(pc.stream_forever())]
 
 
 def main():
     app = web.Application(middlewares=[guard])
     app.on_startup.append(startup)
     app.add_routes([web.get("/", index), web.get("/shot.jpg", shot), web.get("/state", state), web.get("/memory", memory_search),
-                    web.get("/ws/screen", screen_ws), web.get("/ws/control", control_ws)])
+                    web.get("/ws/screen", screen_ws),
+                    web.get("/ws/screen/pc", screen_ws), web.get("/pc.jpg", pc_shot), web.get("/ws/control", control_ws)])
     web.run_app(app, host="0.0.0.0", port=PORT, access_log=None)
 
 
