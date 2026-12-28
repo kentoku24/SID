@@ -13,7 +13,7 @@ cd "$(dirname "$SCRIPT")"
 PORT=${SID_PORT:-8620}
 IP=$(tailscale ip -4 | head -1)
 NAME=$(hostname)
-FQDN=$(tailscale status --json | sed -n 's/.*"DNSName": "\([^"]*\)".*/\1/p' | head -1)
+FQDN=$(tailscale whois "$IP" 2>/dev/null | sed -n 's/^[[:space:]]*Name:[[:space:]]*//p' | head -1)
 FQDN=${FQDN%.}
 IS_MAC=$([ "$(uname)" = Darwin ] && echo 1 || echo "")
 PCD_PORT=${SID_PCD_PORT:-8765}
@@ -94,11 +94,26 @@ mac_setup() {
   .venv/bin/python -m grpc_tools.protoc -I "$ANDROID_HOME/emulator/lib" --python_out=data/proto --grpc_python_out=data/proto emulator_controller.proto
 }
 
+process_stamp() {
+  ps -p "$1" -o lstart= 2>/dev/null | awk '{$1=$1; print}'
+}
+
+write_pid_file() {
+  file=$1
+  pid=$2
+  stamp=$(process_stamp "$pid")
+  [ -n "$stamp" ] || return 1
+  printf '%s\n' "$pid" > "$file"
+  printf '%s\n' "$stamp" > "$file.start"
+}
+
 pid_matches() {
-  [ -f "$1" ] || return 1
+  [ -f "$1" ] && [ -f "$1.start" ] || return 1
   pid=$(cat "$1" 2>/dev/null) || return 1
-  [ -n "$pid" ] || return 1
+  stamp=$(cat "$1.start" 2>/dev/null) || return 1
+  [ -n "$pid" ] && [ -n "$stamp" ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
+  [ "$stamp" = "$(process_stamp "$pid")" ] || return 1
   cmd=$(ps -p "$pid" -o command= 2>/dev/null) || return 1
   case $cmd in
     *"$2"*) return 0 ;;
@@ -126,7 +141,7 @@ stop_pid_file() {
     done
     "$check" && kill -9 "$pid" 2>/dev/null || true
   fi
-  rm -f "$file"
+  rm -f "$file" "$file.start"
 }
 
 mac_pc_token() {
@@ -161,7 +176,7 @@ mac_emulator_token() {
 
 mac_start_emulator() {
   emulator_alive && return
-  rm -f data/emulator.pid "$ANDROID_AVD_HOME/sid.avd"/*.lock
+  rm -f data/emulator.pid data/emulator.pid.start "$ANDROID_AVD_HOME/sid.avd"/*.lock
   [ -f data/emulator.log ] && mv data/emulator.log "data/emulator.$(date -r data/emulator.log +%Y%m%d-%H%M%S).log"
   ls -t data/emulator.*.log 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old"; done
   "$ANDROID_HOME/platform-tools/adb" start-server >/dev/null 2>&1 || true
@@ -169,7 +184,7 @@ mac_start_emulator() {
     -no-boot-anim -no-snapshot -no-metrics -gpu "${SID_EMULATOR_GPU:-host}" -feature -Vulkan \
     -timezone Asia/Tokyo -change-locale ja-JP > data/emulator.log 2>&1 &
   pid=$!
-  echo "$pid" > data/emulator.pid
+  write_pid_file data/emulator.pid "$pid"
   discovery="$HOME/Library/Caches/TemporaryItems/avd/running/pid_$pid.ini"
   for _ in $(seq 1 100); do
     [ -s "$discovery" ] && grep -q '^grpc.token=' "$discovery" && return
@@ -206,7 +221,7 @@ mac_start_server() {
     PATH="$ANDROID_HOME/platform-tools:$PATH" \
     nohup .venv/bin/python -u sid/server.py > data/server.log 2>&1 &
   pid=$!
-  echo "$pid" > data/server.pid
+  write_pid_file data/server.pid "$pid"
   sleep 1
   if ! kill -0 "$pid" 2>/dev/null; then
     echo "SID server failed to start; last log lines:" >&2
@@ -278,6 +293,10 @@ case "${1:-start}" in
     docker rm -f sid-pc >/dev/null 2>&1 || true
     mkdir -p pchome data/pcsock
     start_pc
+    if [ "$IS_MAC" ]; then
+      ANDROID_HOME=$(mac_android_home)
+      export ANDROID_HOME
+    fi
     if [ "$IS_MAC" ] && server_alive; then
       kill "$(cat data/server.pid)" 2>/dev/null || true
       stop_pid_file data/server.pid server_alive
