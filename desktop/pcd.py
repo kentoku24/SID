@@ -145,4 +145,7 @@ async def windows(request):
 app = web.Application(client_max_size=4 << 20)
 app.add_routes([web.get("/frame", get_frame), web.post("/input", do_input), web.post("/run", shell),
                 web.post("/blender", blender), web.get("/windows", windows)])
-web.run_app(app, path=SOCKET, access_log=None)
+if os.environ.get("SID_PCD_PORT"):
+    web.run_app(app, host="0.0.0.0", port=int(os.environ["SID_PCD_PORT"]), access_log=None)
+else:
+    web.run_app(app, path=SOCKET, access_log=None)

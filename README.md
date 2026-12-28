@@ -4,7 +4,7 @@
 
 An agent that operates an Android virtual machine and a virtual Linux PC with DeepSeek-V4.1-Flash-1214, plus a web UI to watch and control both from your tailnet.
 
-- Android 15 (with Play Store) on the Android Emulator (QEMU/KVM), inside Docker
+- Android 15 (with Play Store) on the Android Emulator: inside Docker with QEMU/KVM on Linux, or directly on macOS with Hypervisor.framework
 - Tool-calling agent that reads the UI tree and takes screenshots when it needs to see
 - Live screen in the browser; tap, swipe, scroll and type (including Japanese) by hand
 - Streaming view of the model's thinking, answers and tool calls, with Markdown rendering
@@ -14,10 +14,14 @@ The web UI and the status messages are in Japanese. The agent replies in the lan
 
 ## Requirements
 
-- Linux x86_64 with `/dev/kvm`
-- Docker, usable by your user
+Either:
+
+- Linux x86_64 with `/dev/kvm`, Docker usable by your user, `python3` and `curl`, or
+- macOS with Docker Desktop, `curl` and either `uv` or Python 3.13; Java is needed only for the first Android SDK setup. `uv` is used for the Python environment when available. An existing Android SDK in `/opt/homebrew/share/android-commandlinetools`, `/usr/local/share/android-commandlinetools` or `~/Library/Android/sdk` is reused; otherwise the SDK is downloaded into `sdk/`.
+
+Also:
+
 - Tailscale (the web UI is published only on the tailnet address)
-- `python3` and `curl` on the host
 - An OpenAI-compatible API that serves the model with tool calling, `reasoning_content`, streaming and image input
 
 ## Setup
@@ -26,9 +30,13 @@ Create `.env` next to `run.sh`:
 
 ```sh
 SID_LLM_KEY=your-api-key
-SID_LLM_URL=http://host.docker.internal:8101/v1   # default
-SID_MODEL=deepseek-v4.1-flash                     # default
+# Optional. Linux default: http://host.docker.internal:8101/v1
+#           macOS default:  http://127.0.0.1:8101/v1
+# SID_LLM_URL=http://127.0.0.1:8101/v1
+# SID_MODEL=deepseek-v4.1-flash
 ```
+
+OpenCode Go also works: set `SID_LLM_URL=https://opencode.ai/inference/go/openai/v1` and a Console API key. SID sends the stable `x-opencode-session` header it requires.
 
 Then:
 
@@ -36,12 +44,15 @@ Then:
 ./run.sh start    # also: stop | restart | status | logs
 ```
 
-The first start builds the Docker image, downloads the Android SDK into `sdk/` and creates the virtual device in `avd/`. It accepts the Android SDK licenses for you, so read them first. `run.sh` prints the URL of the web UI (port 8620).
+The first start builds the virtual-PC Docker image, prepares the Android SDK and creates the virtual device in `avd/`. It accepts the Android SDK licenses for you, so read them first. `run.sh` prints the URL of the web UI (port 8620). On macOS the web server and Android emulator run directly on the host; only the virtual PC runs in Docker.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `SID_PORT` | `8620` | Web UI port |
 | `SID_COMPACT_TOKENS` | `65536` | Compact the history above this size |
+| `SID_ANDROID_HOME` | auto | Android SDK root used on macOS |
+| `SID_EMULATOR_GPU` | `host` | Android emulator GPU mode on macOS |
+| `SID_PCD_PORT` | `8765` | Loopback port for the virtual PC on macOS |
 
 ## Using the web UI
 
@@ -60,16 +71,21 @@ You can send more instructions while SID is working, stop it, or take over the s
 ## Architecture
 
 ```
+Linux:
 browser ──tailnet──> container "sid" (only the web port is published)
                       ├ sid/server.py   screen streaming, manual control, chat
                       ├ sid/agent.py    agent loop ──> LLM API
                       ├ sid/device.py   gRPC (screen, touch) + adb
                       └ Android Emulator
+
+macOS:
+browser ──tailnet──> sid/server.py on the host ──> Android Emulator on the host
+                          └──── loopback TCP ───> container "sid-pc"
 ```
 
 | Directory | Contents |
 |---|---|
-| `sdk/` | Android SDK |
+| `sdk/` | Android SDK, when no existing SDK is reused |
 | `avd/` | Virtual device. Apps and data survive restarts |
 | `data/` | Logs, history (`history.jsonl`) and compacted notes (`memory/`) |
 
@@ -95,16 +111,16 @@ This has been tested with the real model at a threshold of 6000 tokens, not yet 
 
 ## Known issues
 
-- The emulator has crashed with a segmentation fault from time to time, for example on Play Store pages. It now runs with `-gpu swangle -feature -Vulkan`. Eight tries on a failing page passed after the change, but the root cause is unknown. After a crash the container restarts by itself, the conversation is lost, and earlier emulator logs are kept in `data/`.
+- On Linux the emulator has crashed with a segmentation fault from time to time, for example on Play Store pages. It runs there with `-gpu swangle -feature -Vulkan`. Eight tries on a failing page passed after the change, but the root cause is unknown. After a crash the container restarts by itself, the conversation is lost, and earlier emulator logs are kept in `data/`.
 - If the model server runs out of GPU memory, SID retries. If errors persist, check the model server.
 
 ## Virtual PC
 
-A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender 4.5 LTS, Firefox and a terminal. It is shown next to the phone in the web UI, and both can be used at the same time.
+A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender, Firefox and a terminal. x86_64 uses the official Blender 4.5 LTS build; arm64 uses Ubuntu's Blender package and the official Firefox Linux arm64 build because Blender does not publish Linux arm64 tarballs. It is shown next to the phone in the web UI, and both can be used at the same time.
 
 - SID can click and type on it, run shell commands (`pc_run`) and run Python inside the open Blender window (`blender_python`).
 - Files live in `pchome/`, which is `/home/sid` inside the PC.
-- Rendering is done on the CPU (Mesa llvmpipe, Cycles on CPU). The container is limited to 16 CPUs and 32 GB (`SID_PC_CPUS`, `SID_PC_MEMORY` in `.env`).
-- SID reaches it over a Unix socket in `data/pcsock/`, so it publishes no port.
+- Rendering is done on the CPU (Mesa llvmpipe, Cycles on CPU). The container is limited to 16 CPUs and 32 GB by default, capped to what Docker reports as available; override with `SID_PC_CPUS` and `SID_PC_MEMORY` in `.env`.
+- On Linux SID reaches it over a Unix socket in `data/pcsock/`, so it publishes no port. On macOS Unix sockets cannot cross the Docker Desktop VM boundary, so it listens on `127.0.0.1:8765` instead.
 - **The agent can run any command inside this container**, which has network access, including to services on the host that listen on all interfaces. Nothing from the host is mounted except `pchome/` and the socket directory.
 - `./run.sh restart` leaves a running PC alone. Use `./run.sh restart-pc` to recreate it (unsaved work is lost).

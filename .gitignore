@@ -4,3 +4,4 @@ data/
 pchome/
 .env
 __pycache__/
+.venv/

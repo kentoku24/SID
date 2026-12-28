@@ -15,17 +15,29 @@ import datetime
 import json
 import os
 import time
+import uuid
 import zoneinfo
 
 import aiohttp
 
 import memory
+from paths import ROOT
 from screen import Screen
 
+DATA_DIR = ROOT / "data"
 LLM_URL = os.environ.get("SID_LLM_URL", "http://host.docker.internal:8101/v1")
 LLM_KEY = os.environ.get("SID_LLM_KEY", "")
 MODEL = os.environ.get("SID_MODEL", "deepseek-v4.1-flash")
 MAX_STEPS = int(os.environ.get("SID_MAX_STEPS", "60"))
+
+
+def llm_headers(session):
+    headers = {"Authorization": f"Bearer {LLM_KEY}", "User-Agent": "SID/1.0"}
+    if "opencode.ai" in LLM_URL:
+        headers["x-opencode-session"] = session
+    return headers
+
+
 SPARSE = 5  # fewer UI elements than this: attach a screenshot automatically
 COMPACT_AT = int(os.environ.get("SID_COMPACT_TOKENS", "65536"))
 KEEP_TAIL = COMPACT_AT // 6  # tokens of the newest turns kept verbatim
@@ -44,7 +56,7 @@ with its position on the screen in 0-1000 coordinates. Combine them with the ear
 inside a rectangle, map its position within the crop onto that x/y range.
 Coordinates are 0-1000 on both axes (0,0 = top left, 1000,1000 = bottom right), whatever the pixel size.
 
-The PC (tools starting with pc_, and blender_python) is an Ubuntu XFCE desktop, 1280x800, with Blender 4.5, Firefox, a
+The PC (tools starting with pc_, and blender_python) is an Ubuntu XFCE desktop, 1280x800, with Blender, Firefox, a
 terminal and Python. You and the user share it; its home directory is /home/sid. Use the PC for work a phone is bad at.
 - Prefer pc_run (shell) and blender_python over clicking: they are faster and exact. Use pc_click/pc_type/pc_key for
   what only the GUI can do, and take a pc_screenshot to check visual results.
@@ -142,6 +154,7 @@ class Agent:
         self.counted = 0  # number of messages included in prompt_tokens
         self.goal = ""
         self.live = {}  # the reply being generated right now: {"think"/"answer"/"call": text so far}
+        self.llm_session = "ses_" + uuid.uuid4().hex
 
     @property
     def running(self):
@@ -150,8 +163,8 @@ class Agent:
     def emit(self, kind, text=""):
         event = {"kind": kind, "text": text, "t": time.time()}
         self.log = (self.log + [event])[-500:]
-        os.makedirs("/app/data", exist_ok=True)
-        with open("/app/data/history.jsonl", "a") as f:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with open(DATA_DIR / "history.jsonl", "a") as f:
             f.write(json.dumps(event, ensure_ascii=False) + "\n")
         for q in self.listeners:
             q.put_nowait(event)
@@ -185,6 +198,7 @@ class Agent:
         self.stop()
         self.messages, self.screen, self.inbox, self.log, self.prompt_tokens = [], [], [], [], 0
         self.counted, self.goal, self.live = 0, "", {}
+        self.llm_session = "ses_" + uuid.uuid4().hex
         for screen in self.screens.values():
             screen.forget()
         for q in self.listeners:
@@ -352,7 +366,7 @@ class Agent:
                 self.clear_live()  # drop the partial output of a failed attempt
                 try:
                     async with http.post(f"{LLM_URL}/chat/completions", json=body,
-                                         headers={"Authorization": f"Bearer {LLM_KEY}"}) as r:
+                                         headers=llm_headers(self.llm_session)) as r:
                         if r.status == 200:
                             return await self._read_stream(r)
                         err = f"LLM HTTP {r.status}: {(await r.text())[:300]}"
