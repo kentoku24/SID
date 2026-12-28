@@ -95,7 +95,7 @@ mac_setup() {
 }
 
 process_stamp() {
-  ps -p "$1" -o lstart= 2>/dev/null | awk '{$1=$1; print}'
+  LC_ALL=C TZ=UTC0 ps -p "$1" -o lstart= 2>/dev/null | LC_ALL=C awk '{$1=$1; print}'
 }
 
 write_pid_file() {
