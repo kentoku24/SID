@@ -252,6 +252,10 @@ stop_mac_processes() {
 }
 
 start_linux() {
+  if [ "$(uname -m)" != x86_64 ]; then
+    echo "Linux hosts are supported only on x86_64: Android does not publish a Linux ARM64 emulator" >&2
+    exit 1
+  fi
   docker image inspect sid:latest >/dev/null 2>&1 || docker build -t sid:latest docker
   [ -x sdk/emulator/emulator ] && [ -d avd/sid.avd ] || docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/app sid:latest /app/docker/setup-sdk.sh
   ensure_pc_image

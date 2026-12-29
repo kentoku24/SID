@@ -7,10 +7,14 @@ export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
 export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$ROOT/avd}
 [ "$(uname)" = Linux ] && [ "$ROOT" = /app ] && export HOME=/app/data
 
-case $(uname -m) in
-  arm64|aarch64) ABI=arm64-v8a ;;
-  x86_64|amd64) ABI=x86_64 ;;
-  *) echo "unsupported CPU architecture: $(uname -m)" >&2; exit 1 ;;
+case $(uname)-$(uname -m) in
+  Darwin-arm64) ABI=arm64-v8a ;;
+  Darwin-x86_64|Linux-x86_64) ABI=x86_64 ;;
+  Linux-arm64|Linux-aarch64)
+    echo "Linux ARM64 is not supported: Android does not publish a Linux ARM64 emulator" >&2
+    exit 1
+    ;;
+  *) echo "unsupported platform: $(uname)-$(uname -m)" >&2; exit 1 ;;
 esac
 IMG=${SID_ANDROID_IMAGE:-system-images;android-35;google_apis_playstore;$ABI}
 

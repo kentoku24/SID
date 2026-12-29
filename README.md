@@ -17,12 +17,14 @@ The web UI and the status messages are in Japanese. The agent replies in the lan
 Either:
 
 - Linux x86_64 with `/dev/kvm`, Docker usable by your user, `python3` and `curl`, or
-- macOS with Docker Desktop, `curl` and either `uv` or Python 3.13; Java is needed only for the first Android SDK setup. `uv` is used for the Python environment when available. An existing Android SDK in `/opt/homebrew/share/android-commandlinetools`, `/usr/local/share/android-commandlinetools` or `~/Library/Android/sdk` is reused; otherwise the SDK is downloaded into `sdk/`.
+- macOS on Apple Silicon with Docker Desktop, `curl` and either `uv` or Python 3.13; Java is needed only for the first Android SDK setup. `uv` is used for the Python environment when available. An existing Android SDK in `/opt/homebrew/share/android-commandlinetools`, `/usr/local/share/android-commandlinetools` or `~/Library/Android/sdk` is reused; otherwise the SDK is downloaded into `sdk/`.
 
 Also:
 
 - Tailscale (the web UI is published only on the tailnet address)
 - An OpenAI-compatible API that serves the model with tool calling, `reasoning_content`, streaming and image input
+
+The macOS support is tested on Apple Silicon. Linux ARM64 is not supported because Android does not publish a Linux ARM64 emulator.
 
 ## Setup
 
@@ -78,7 +80,7 @@ browser ──tailnet──> container "sid" (only the web port is published)
                       ├ sid/device.py   gRPC (screen, touch) + adb
                       └ Android Emulator
 
-macOS:
+macOS (Apple Silicon):
 browser ──tailnet──> sid/server.py on the host ──> Android Emulator on the host
                           └── loopback token TCP ─> container "sid-pc"
 ```
@@ -116,7 +118,7 @@ This has been tested with the real model at a threshold of 6000 tokens, not yet 
 
 ## Virtual PC
 
-A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender, Firefox and a terminal. x86_64 uses the official Blender 4.5 LTS build; arm64 uses Ubuntu's Blender package because Blender does not publish Linux arm64 tarballs. It is shown next to the phone in the web UI, and both can be used at the same time.
+A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender, Firefox and a terminal. x86_64 uses the official Blender 4.5 LTS build; arm64 uses Ubuntu's Blender package because Blender does not yet publish a stable Linux arm64 build. The experimental Linux arm64 preview is not used. It is shown next to the phone in the web UI, and both can be used at the same time.
 
 - SID can click and type on it, run shell commands (`pc_run`) and run Python inside the open Blender window (`blender_python`).
 - Files live in `pchome/`, which is `/home/sid` inside the PC.
