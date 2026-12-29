@@ -16,7 +16,7 @@ The web UI and the status messages are in Japanese. The agent replies in the lan
 
 Either:
 
-- Linux x86_64 with `/dev/kvm`, Docker usable by your user, `python3` and `curl`, or
+- Linux x86_64 with `/dev/kvm` and Docker usable by your user, or
 - macOS on Apple Silicon with Docker Desktop, `curl` and either `uv` or Python 3.13; Java is needed only for the first Android SDK setup. `uv` is used for the Python environment when available. An existing Android SDK in `/opt/homebrew/share/android-commandlinetools`, `/usr/local/share/android-commandlinetools` or `~/Library/Android/sdk` is reused; otherwise the SDK is downloaded into `sdk/`.
 
 Also:
@@ -114,6 +114,7 @@ This has been tested with the real model at a threshold of 6000 tokens, not yet 
 ## Known issues
 
 - On Linux the emulator has crashed with a segmentation fault from time to time, for example on Play Store pages. It runs there with `-gpu swangle -feature -Vulkan`. Eight tries on a failing page passed after the change, but the root cause is unknown. After a crash the container restarts by itself, the conversation is lost, and earlier emulator logs are kept in `data/`.
+- On macOS the emulator and web server are unsupervised host processes. If either exits, run `./run.sh restart`; the virtual-PC container is still restarted by Docker.
 - If the model server runs out of GPU memory, SID retries. If errors persist, check the model server.
 
 ## Virtual PC

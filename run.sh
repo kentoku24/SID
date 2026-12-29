@@ -167,6 +167,10 @@ mac_pc_port() {
   echo "${port:-$PCD_PORT}"
 }
 
+prune_logs() {
+  ls -t "data/$1".*.log 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old"; done
+}
+
 mac_emulator_token() {
   emulator_alive || return 1
   discovery="$HOME/Library/Caches/TemporaryItems/avd/running/pid_$(cat data/emulator.pid).ini"
@@ -178,7 +182,7 @@ mac_start_emulator() {
   emulator_alive && return
   rm -f data/emulator.pid data/emulator.pid.start "$ANDROID_AVD_HOME/sid.avd"/*.lock
   [ -f data/emulator.log ] && mv data/emulator.log "data/emulator.$(date -r data/emulator.log +%Y%m%d-%H%M%S).log"
-  ls -t data/emulator.*.log 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old"; done
+  prune_logs emulator
   "$ANDROID_HOME/platform-tools/adb" start-server >/dev/null 2>&1 || true
   nohup "$ANDROID_HOME/emulator/emulator" -avd sid -port 5554 -grpc 8554 -grpc-use-token -no-window -no-audio \
     -no-boot-anim -no-snapshot -no-metrics -gpu "${SID_EMULATOR_GPU:-host}" -feature -Vulkan \
@@ -212,6 +216,7 @@ mac_start_server() {
     return 1
   fi
   [ -f data/server.log ] && mv data/server.log "data/server.$(date -r data/server.log +%Y%m%d-%H%M%S).log"
+  prune_logs server
   pc_port=$(mac_pc_port)
   SID_PORT="$PORT" SID_BIND_HOST="$IP" SID_LLM_KEY="${SID_LLM_KEY:-}" SID_COMPACT_TOKENS="${SID_COMPACT_TOKENS:-65536}" \
     SID_LLM_URL="${SID_LLM_URL:-http://127.0.0.1:8101/v1}" SID_MODEL="${SID_MODEL:-deepseek-v4.1-flash}" \

@@ -12,6 +12,8 @@ from PIL import ImageGrab
 
 SOCKET = "/run/sid/pcd.sock"
 TOKEN = os.environ.get("SID_PCD_TOKEN", "")
+if os.environ.get("SID_PCD_PORT") and not TOKEN:
+    raise RuntimeError("TCP mode requires SID_PCD_TOKEN")
 BUTTONS = {"left": 1, "middle": 2, "right": 3}
 input_lock = asyncio.Lock()
 frame = {"seq": 0, "hash": b"", "jpeg": b""}
