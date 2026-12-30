@@ -141,7 +141,7 @@ def remove_pc():
 
 def pc_platform():
     arch = "arm64" if host_platform.machine().lower() in ("arm64", "aarch64") else "amd64"
-    return os.environ.get("SID_PC_PLATFORM", f"linux/{arch}")
+    return os.environ.get("SID_PC_PLATFORM") or f"linux/{arch}"
 
 
 def ensure_pc_image():
@@ -190,7 +190,7 @@ def pc_port():
         m = re.search(r"\d+", published)
         if m:
             return m.group(0)
-    return os.environ.get("SID_PCD_PORT", "8765")
+    return os.environ.get("SID_PCD_PORT") or "8765"
 
 
 def pc_limits():
@@ -210,7 +210,7 @@ def start_pc():
         return
     remove_pc()
     cpus, memory = pc_limits()
-    port = os.environ.get("SID_PCD_PORT", "8765")
+    port = os.environ.get("SID_PCD_PORT") or "8765"
     token = pc_token()
     args = [
         "docker", "run", "-d", "--name", "sid-pc", "--restart", "unless-stopped", "--init",
@@ -337,19 +337,21 @@ def start_emulator():
 
 
 # ---- SID server ----
-def server_env(grpc_token, pc_port_value, pc_token_value, android_home_value):
+def server_env(grpc_token, pc_port_value, pc_token_value, android_home_value, llm_key=None):
     env = os.environ.copy()
     port = env.get("SID_PORT", "8620")
     ip = env.get("SID_BIND_HOST", "")
     name = env.get("SID_HOST_NAME", "")
     fqdn = env.get("SID_HOST_FQDN", "")
+    if llm_key is None:
+        llm_key = env.get("SID_LLM_KEY", "")
     env.update({
         "ANDROID_HOME": android_home_value,
         "ANDROID_SDK_ROOT": android_home_value,
         "ANDROID_AVD_HOME": str(ROOT / "avd"),
         "SID_PORT": port,
         "SID_BIND_HOST": ip,
-        "SID_LLM_KEY": env.get("SID_LLM_KEY", ""),
+        "SID_LLM_KEY": llm_key,
         "SID_COMPACT_TOKENS": env.get("SID_COMPACT_TOKENS", "65536"),
         "SID_LLM_URL": env.get("SID_LLM_URL", "http://127.0.0.1:8101/v1"),
         "SID_MODEL": env.get("SID_MODEL", "deepseek-v4.1-flash"),
@@ -364,7 +366,7 @@ def server_env(grpc_token, pc_port_value, pc_token_value, android_home_value):
     return env
 
 
-def start_server():
+def start_server(llm_key=None):
     if server_alive():
         return
     grpc_token = emulator_token()
@@ -373,7 +375,7 @@ def start_server():
     rotate_log(DATA / "server.log")
     prune_logs("server")
     log_path = DATA / "server.log"
-    env = server_env(grpc_token, pc_port(), pc_token(), android_home())
+    env = server_env(grpc_token, pc_port(), pc_token(), android_home(), llm_key)
     with open(log_path, "ab", buffering=0) as log:
         process = subprocess.Popen([sys.executable, "-u", str(ROOT / "sid/server.py")], stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
@@ -416,13 +418,13 @@ def host_url():
     return f"http://{fqdn}:{port}/  (http://{ip}:{port}/)"
 
 
-def start():
+def start(llm_key=None):
     ensure_directories()
     setup_android()
     ensure_pc_image()
     start_pc()
     start_emulator()
-    start_server()
+    start_server(llm_key)
     print("SID: " + host_url())
 
 
@@ -431,7 +433,7 @@ def stop():
     remove_pc()
 
 
-def restart_pc():
+def restart_pc(llm_key=None):
     ensure_pc_image()
     remove_pc()
     ensure_directories()
@@ -439,7 +441,7 @@ def restart_pc():
     if server_alive():
         signal_pid_file(DATA / "server.pid", signal.SIGTERM)
         stop_pid_file(DATA / "server.pid", server_alive)
-        start_server()
+        start_server(llm_key)
 
 
 def logs():
@@ -461,16 +463,18 @@ def status():
 
 def main(argv):
     action = argv[0] if argv else "start"
+    # The server needs the key, but the emulator, Docker and SDK tools do not.
+    llm_key = os.environ.pop("SID_LLM_KEY", None)
     try:
         if action == "start":
-            start()
+            start(llm_key)
         elif action == "stop":
             stop()
         elif action == "restart":
             stop_processes()
-            start()
+            start(llm_key)
         elif action == "restart-pc":
-            restart_pc()
+            restart_pc(llm_key)
         elif action == "logs":
             logs()
         elif action == "status":

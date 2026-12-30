@@ -62,6 +62,12 @@ class MacLauncherTest(unittest.TestCase):
         self.assertEqual(env["ANDROID_HOME"], "/sdk")
         self.assertTrue(env["PATH"].startswith("/sdk/platform-tools:"))
 
+    def test_server_env_explicit_key_overrides_launcher_environment(self):
+        launcher = load_launcher()
+        with patch.dict(os.environ, {"SID_LLM_KEY": "launcher-copy"}, clear=True):
+            env = launcher.server_env("grpc-token", "8765", "pc-token", "/sdk", "server-only")
+        self.assertEqual(env["SID_LLM_KEY"], "server-only")
+
     def test_android_env_points_emulator_at_repository_avd(self):
         launcher = load_launcher()
         env = launcher.android_env("/sdk")

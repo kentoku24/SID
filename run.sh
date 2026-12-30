@@ -9,9 +9,7 @@ else
   SCRIPT=$0
 fi
 cd "$(dirname "$SCRIPT")"
-set -a
 [ -f .env ] && . ./.env
-set +a
 PORT=${SID_PORT:-8620}
 IP=$(tailscale ip -4 | head -1)
 NAME=$(hostname)
@@ -39,6 +37,12 @@ mac_bootstrap() {
 if [ "$IS_MAC" ]; then
   mac_bootstrap
   SID_PORT="$PORT" SID_BIND_HOST="$IP" SID_HOST_NAME="$NAME" SID_HOST_FQDN="$FQDN" \
+    SID_LLM_KEY="${SID_LLM_KEY:-}" SID_COMPACT_TOKENS="${SID_COMPACT_TOKENS:-65536}" \
+    SID_LLM_URL="${SID_LLM_URL:-http://127.0.0.1:8101/v1}" SID_MODEL="${SID_MODEL:-deepseek-v4.1-flash}" \
+    SID_ANDROID_HOME="${SID_ANDROID_HOME:-}" SID_EMULATOR_GPU="${SID_EMULATOR_GPU:-host}" \
+    SID_PCD_PORT="${SID_PCD_PORT:-8765}" SID_PC_CPUS="${SID_PC_CPUS:-}" \
+    SID_PC_MEMORY="${SID_PC_MEMORY:-}" SID_PC_PLATFORM="${SID_PC_PLATFORM:-}" \
+    SID_GRPC_TARGET="${SID_GRPC_TARGET:-}" \
     .venv/bin/python sid/mac_launcher.py "${1:-start}"
   exit
 fi
