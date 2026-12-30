@@ -15,6 +15,7 @@ class AgentLlmHeaderTest(unittest.TestCase):
         positive = [
             "https://opencode.ai/inference/go/openai/v1",
             "https://OPENCODE.AI/inference/go/openai/v1",
+            "https://opencode.ai./inference/go/openai/v1",
             "https://api.opencode.ai/inference/go/openai/v1",
         ]
         for url in positive:

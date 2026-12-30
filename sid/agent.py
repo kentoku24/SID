@@ -32,7 +32,7 @@ MAX_STEPS = int(os.environ.get("SID_MAX_STEPS", "60"))
 
 def llm_headers(session):
     headers = {"Authorization": f"Bearer {LLM_KEY}", "User-Agent": "SID/1.0"}
-    host = urlsplit(LLM_URL).hostname or ""
+    host = (urlsplit(LLM_URL).hostname or "").removesuffix(".")
     if host == "opencode.ai" or host.endswith(".opencode.ai"):
         headers["x-opencode-session"] = session
     return headers
