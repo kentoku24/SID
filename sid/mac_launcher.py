@@ -399,7 +399,7 @@ def start_emulator():
     port = choose_emulator_port()
     with open(log_path, "ab", buffering=0) as log:
         process = subprocess.Popen([
-            str(home / "emulator/emulator"), "-avd", "sid", "-port", str(port), "-grpc", "8554", "-grpc-use-token",
+            str(home / "emulator/emulator"), "-avd", "sid", "-port", str(port), "-grpc", "auto", "-grpc-use-token",
             "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-no-metrics", "-gpu",
             os.environ.get("SID_EMULATOR_GPU", "host"), "-feature", "-Vulkan", "-timezone", "Asia/Tokyo",
             "-change-locale", "ja-JP",

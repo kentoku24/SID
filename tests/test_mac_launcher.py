@@ -112,6 +112,34 @@ class MacLauncherTest(unittest.TestCase):
                 self.assertEqual(launcher.emulator_console_port(), 5556)
                 self.assertEqual(launcher.emulator_serial(), "emulator-5556")
 
+    def test_start_emulator_uses_automatic_grpc_allocation(self):
+        launcher = load_launcher()
+
+        class Process:
+            pid = 123
+
+            def poll(self):
+                return None
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            data = root / "data"
+            data.mkdir()
+            discovery = root / "pid_123.ini"
+            discovery.write_text("grpc.token=token\n")
+            with patch.object(launcher, "DATA", data), \
+                    patch.object(launcher, "android_home", return_value="/sdk"), \
+                    patch.object(launcher, "android_env", return_value={}), \
+                    patch.object(launcher, "choose_emulator_port", return_value=5556), \
+                    patch.object(launcher, "discovery_file", return_value=discovery), \
+                    patch.object(launcher, "write_pid_file"), \
+                    patch.object(launcher.subprocess, "run"), \
+                    patch.object(launcher.subprocess, "Popen", return_value=Process()) as popen:
+                launcher.start_emulator()
+        args = popen.call_args.args[0]
+        self.assertEqual(args[args.index("-grpc") + 1], "auto")
+        self.assertIn("-grpc-use-token", args)
+
     def test_write_token_repairs_permissive_existing_file(self):
         launcher = load_launcher()
         with tempfile.TemporaryDirectory() as d:
