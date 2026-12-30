@@ -43,12 +43,17 @@ fi
 
 SM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
 if [ ! -x "$SM" ]; then
-  case $(uname) in
-    Darwin) TOOLS_OS=mac ;;
-    Linux) TOOLS_OS=linux ;;
-    *) echo "unsupported OS: $(uname)" >&2; exit 1 ;;
+  case $(uname)-$(uname -m) in
+    Darwin-arm64) TOOLS_OS=mac_arm64 ;;
+    Darwin-x86_64) TOOLS_OS=mac_x86_64 ;;
+    Linux-x86_64) TOOLS_OS=linux ;;
+    *) echo "unsupported OS/architecture: $(uname)-$(uname -m)" >&2; exit 1 ;;
   esac
-  f=$(curl -s https://dl.google.com/android/repository/repository2-3.xml | grep -o "commandlinetools-$TOOLS_OS-[0-9]*_latest.zip" | sort -t- -k3 -n | tail -1)
+  f=$(curl -s https://dl.google.com/android/repository/repository2-3.xml | grep -o "commandlinetools-$TOOLS_OS-[0-9][0-9]*_latest.zip" | sort -t- -k3 -n | tail -1)
+  if [ -z "$f" ]; then
+    echo "Android command line tools archive not found for $TOOLS_OS" >&2
+    exit 1
+  fi
   mkdir -p "$ROOT/data/dl" "$ANDROID_HOME/cmdline-tools"
   curl -sSfo "$ROOT/data/dl/$f" "https://dl.google.com/android/repository/$f"
   unzip -qo "$ROOT/data/dl/$f" -d "$ROOT/data/dl" && mv "$ROOT/data/dl/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"

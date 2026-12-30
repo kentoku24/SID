@@ -13,7 +13,7 @@ cd "$(dirname "$SCRIPT")"
 PORT=${SID_PORT:-8620}
 COMMAND=${1:-start}
 IP=$(tailscale ip -4 2>/dev/null | head -1)
-if [ -z "$IP" ] && [ "$COMMAND" != stop ] && [ "$COMMAND" != logs ]; then
+if [ -z "$IP" ] && { [ "$COMMAND" = start ] || [ "$COMMAND" = restart ]; }; then
   echo "Tailscale IPv4 address not found; start tailscaled or sign in first" >&2
   exit 1
 fi
@@ -125,7 +125,9 @@ case "$COMMAND" in
   logs) docker logs -f --tail 100 sid ;;
   status)
     docker ps -a --filter name=^sid$
-    curl -s -m 5 "http://$IP:$PORT/state"; echo
+    if [ -n "$IP" ]; then
+      curl -s -m 5 "http://$IP:$PORT/state"; echo
+    fi
     ;;
   *) echo "usage: $0 [start|stop|restart|restart-pc|logs|status]"; exit 2 ;;
 esac

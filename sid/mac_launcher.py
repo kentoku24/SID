@@ -255,6 +255,10 @@ def android_env(home):
     }
 
 
+EMULATOR_CONSOLE_PORT_MIN = 5554
+EMULATOR_CONSOLE_PORT_MAX = 5584
+
+
 def loopback_port_free(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
@@ -275,15 +279,18 @@ def choose_emulator_port():
             port = int(requested)
         except ValueError:
             raise RuntimeError(f"invalid SID_EMULATOR_PORT: {requested}")
-        if port % 2 or not 5554 <= port <= 5682:
-            raise RuntimeError("SID_EMULATOR_PORT must be an even Android emulator console port from 5554 to 5682")
+        if port % 2 or not EMULATOR_CONSOLE_PORT_MIN <= port <= EMULATOR_CONSOLE_PORT_MAX:
+            raise RuntimeError(
+                "SID_EMULATOR_PORT must be an even Android emulator console port "
+                f"from {EMULATOR_CONSOLE_PORT_MIN} to {EMULATOR_CONSOLE_PORT_MAX}")
         if not emulator_port_pair_free(port):
             raise RuntimeError(f"Android emulator port pair {port}/{port + 1} is already in use")
         return port
-    for port in range(5554, 5683, 2):
+    for port in range(EMULATOR_CONSOLE_PORT_MIN, EMULATOR_CONSOLE_PORT_MAX + 1, 2):
         if emulator_port_pair_free(port):
             return port
-    raise RuntimeError("no free Android emulator console port pair from 5554 to 5682")
+    raise RuntimeError(
+        f"no free Android emulator console port pair from {EMULATOR_CONSOLE_PORT_MIN} to {EMULATOR_CONSOLE_PORT_MAX}")
 
 
 def emulator_console_port():
@@ -541,11 +548,12 @@ def status():
     subprocess.run(["docker", "ps", "-a", "--filter", "name=^sid-pc$"])
     port = os.environ.get("SID_PORT", "8620")
     ip = os.environ.get("SID_BIND_HOST", "")
-    try:
-        with urllib.request.urlopen(f"http://{ip}:{port}/state", timeout=5) as response:
-            print(response.read().decode().strip())
-    except (OSError, urllib.error.URLError):
-        pass
+    if ip:
+        try:
+            with urllib.request.urlopen(f"http://{ip}:{port}/state", timeout=5) as response:
+                print(response.read().decode().strip())
+        except (OSError, urllib.error.URLError):
+            pass
 
 
 def main(argv):

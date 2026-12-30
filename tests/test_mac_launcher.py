@@ -102,6 +102,15 @@ class MacLauncherTest(unittest.TestCase):
                 patch.object(launcher, "loopback_port_free", side_effect=lambda port: port not in busy):
             self.assertEqual(launcher.choose_emulator_port(), 5556)
 
+    def test_choose_emulator_port_rejects_range_adb_does_not_scan(self):
+        launcher = load_launcher()
+        with patch.object(launcher, "loopback_port_free", return_value=True):
+            with patch.dict(os.environ, {"SID_EMULATOR_PORT": "5586"}, clear=True):
+                with self.assertRaises(RuntimeError):
+                    launcher.choose_emulator_port()
+            with patch.dict(os.environ, {"SID_EMULATOR_PORT": "5584"}, clear=True):
+                self.assertEqual(launcher.choose_emulator_port(), 5584)
+
     def test_emulator_console_port_reads_process_arguments(self):
         launcher = load_launcher()
         with tempfile.TemporaryDirectory() as d:
