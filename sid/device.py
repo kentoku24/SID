@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "data" / "proto"))  # generated from the emulator'
 import emulator_controller_pb2 as pb  # noqa: E402
 import emulator_controller_pb2_grpc as pbg  # noqa: E402
 
-SERIAL = "emulator-5554"
+SERIAL = os.environ.get("SID_ANDROID_SERIAL", "emulator-5554")
 KEYS = {
     "back": 4, "home": 3, "recents": 187, "enter": 66, "delete": 67, "tab": 61, "escape": 111,
     "power": 26, "wake": 224, "volume_up": 24, "volume_down": 25, "search": 84, "paste": 279,

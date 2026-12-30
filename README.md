@@ -52,6 +52,7 @@ The first start builds the virtual-PC Docker image, prepares the Android SDK and
 | `SID_COMPACT_TOKENS` | `65536` | Compact the history above this size |
 | `SID_ANDROID_HOME` | auto | Android SDK root used on macOS |
 | `SID_EMULATOR_GPU` | `host` | Android emulator GPU mode on macOS |
+| `SID_EMULATOR_PORT` | first free even port 5554-5682 | Android emulator console port on macOS |
 | `SID_PCD_PORT` | `8765` | Loopback port for the virtual PC on macOS |
 
 ## Using the web UI

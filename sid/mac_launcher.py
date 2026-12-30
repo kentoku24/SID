@@ -9,6 +9,7 @@ import platform as host_platform
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -254,12 +255,84 @@ def android_env(home):
     }
 
 
+def loopback_port_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def emulator_port_pair_free(port):
+    return loopback_port_free(port) and loopback_port_free(port + 1)
+
+
+def choose_emulator_port():
+    requested = os.environ.get("SID_EMULATOR_PORT")
+    if requested:
+        try:
+            port = int(requested)
+        except ValueError:
+            raise RuntimeError(f"invalid SID_EMULATOR_PORT: {requested}")
+        if port % 2 or not 5554 <= port <= 5682:
+            raise RuntimeError("SID_EMULATOR_PORT must be an even Android emulator console port from 5554 to 5682")
+        if not emulator_port_pair_free(port):
+            raise RuntimeError(f"Android emulator port pair {port}/{port + 1} is already in use")
+        return port
+    for port in range(5554, 5683, 2):
+        if emulator_port_pair_free(port):
+            return port
+    raise RuntimeError("no free Android emulator console port pair from 5554 to 5682")
+
+
+def emulator_console_port():
+    pid = pid_from_file(DATA / "emulator.pid")
+    if pid is None:
+        return 5554
+    command = output(["ps", "-p", str(pid), "-o", "command="])
+    match = re.search(r"(?:^|\s)-port\s+(\d+)(?:\s|$)", command)
+    return int(match.group(1)) if match else 5554
+
+
+def emulator_serial():
+    return f"emulator-{emulator_console_port()}"
+
+
+def avd_system_image(avd_home):
+    try:
+        lines = (avd_home / "sid.avd" / "config.ini").read_text().splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        if line.startswith("image.sysdir.") and "=" in line:
+            image = line.split("=", 1)[1].strip().strip("/")
+            if image:
+                return image
+    return ""
+
+
+def sdk_package_for_image(image):
+    return ";".join(part for part in image.split("/") if part)
+
+
+def avd_image_missing(home, avd_home):
+    image = avd_system_image(avd_home)
+    return bool(image) and not (Path(home) / image / "system.img").is_file()
+
+
 def setup_android():
     home = android_home()
     avd_home = ROOT / "avd"
     env = android_env(home)
-    if not executable(Path(home) / "emulator/emulator") or not (avd_home / "sid.avd").is_dir():
-        subprocess.run(["bash", str(ROOT / "docker/setup-sdk.sh")], env={**env, "SID_ROOT": str(ROOT)}, check=True)
+    image_missing = avd_image_missing(home, avd_home)
+    if not executable(Path(home) / "emulator/emulator") or not (avd_home / "sid.avd").is_dir() or image_missing:
+        setup_env = {**env, "SID_ROOT": str(ROOT)}
+        if image_missing:
+            setup_env["SID_ANDROID_IMAGE"] = sdk_package_for_image(avd_system_image(avd_home))
+        subprocess.run(["bash", str(ROOT / "docker/setup-sdk.sh")], env=setup_env, check=True)
+        if image_missing and avd_image_missing(home, avd_home):
+            raise RuntimeError(f"Android system image is not installed in {home}: {avd_system_image(avd_home)}")
     proto = DATA / "proto"
     proto.mkdir(parents=True, exist_ok=True)
     subprocess.run([
@@ -323,9 +396,10 @@ def start_emulator():
     subprocess.run([str(home / "platform-tools/adb"), "start-server"], stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, env=env)
     log_path = DATA / "emulator.log"
+    port = choose_emulator_port()
     with open(log_path, "ab", buffering=0) as log:
         process = subprocess.Popen([
-            str(home / "emulator/emulator"), "-avd", "sid", "-port", "5554", "-grpc", "8554", "-grpc-use-token",
+            str(home / "emulator/emulator"), "-avd", "sid", "-port", str(port), "-grpc", "8554", "-grpc-use-token",
             "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-no-metrics", "-gpu",
             os.environ.get("SID_EMULATOR_GPU", "host"), "-feature", "-Vulkan", "-timezone", "Asia/Tokyo",
             "-change-locale", "ja-JP",
@@ -348,7 +422,7 @@ def start_emulator():
 
 
 # ---- SID server ----
-def server_env(grpc_token, pc_port_value, pc_token_value, android_home_value, llm_key=None):
+def server_env(grpc_token, pc_port_value, pc_token_value, android_home_value, android_serial_value, llm_key=None):
     env = os.environ.copy()
     port = env.get("SID_PORT", "8620")
     ip = env.get("SID_BIND_HOST", "")
@@ -371,6 +445,7 @@ def server_env(grpc_token, pc_port_value, pc_token_value, android_home_value, ll
         "SID_PC_TOKEN": pc_token_value,
         "SID_GRPC_TARGET": env.get("SID_GRPC_TARGET") or emulator_target(),
         "SID_GRPC_TOKEN": grpc_token,
+        "SID_ANDROID_SERIAL": android_serial_value,
         "GRPC_ENABLE_FORK_SUPPORT": "0",
         "PATH": str(Path(android_home_value) / "platform-tools") + os.pathsep + env.get("PATH", ""),
     })
@@ -386,7 +461,7 @@ def start_server(llm_key=None):
     rotate_log(DATA / "server.log")
     prune_logs("server")
     log_path = DATA / "server.log"
-    env = server_env(grpc_token, pc_port(), pc_token(), android_home(), llm_key)
+    env = server_env(grpc_token, pc_port(), pc_token(), android_home(), emulator_serial(), llm_key)
     with open(log_path, "ab", buffering=0) as log:
         process = subprocess.Popen([sys.executable, "-u", str(ROOT / "sid/server.py")], stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
@@ -405,7 +480,7 @@ def stop_processes():
         home = android_home()
         adb = Path(home) / "platform-tools/adb"
         try:
-            stopped = subprocess.run([str(adb), "-s", "emulator-5554", "emu", "kill"], stdout=subprocess.DEVNULL,
+            stopped = subprocess.run([str(adb), "-s", emulator_serial(), "emu", "kill"], stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, env=android_env(home))
             adb_failed = stopped.returncode != 0
         except OSError:

@@ -54,18 +54,19 @@ class MacLauncherTest(unittest.TestCase):
             "PATH": "/usr/bin",
         }
         with patch.dict(os.environ, values, clear=True):
-            env = launcher.server_env("grpc-token", "8765", "pc-token", "/sdk")
+            env = launcher.server_env("grpc-token", "8765", "pc-token", "/sdk", "emulator-5556")
         self.assertEqual(env["SID_ALLOWED_HOSTS"], "100.64.0.1:8620,mac:8620,mac.example.ts.net:8620")
         self.assertEqual(env["SID_PC_URL"], "http://127.0.0.1:8765")
         self.assertEqual(env["SID_PC_TOKEN"], "pc-token")
         self.assertEqual(env["SID_GRPC_TOKEN"], "grpc-token")
+        self.assertEqual(env["SID_ANDROID_SERIAL"], "emulator-5556")
         self.assertEqual(env["ANDROID_HOME"], "/sdk")
         self.assertTrue(env["PATH"].startswith("/sdk/platform-tools:"))
 
     def test_server_env_explicit_key_overrides_launcher_environment(self):
         launcher = load_launcher()
         with patch.dict(os.environ, {"SID_LLM_KEY": "launcher-copy"}, clear=True):
-            env = launcher.server_env("grpc-token", "8765", "pc-token", "/sdk", "server-only")
+            env = launcher.server_env("grpc-token", "8765", "pc-token", "/sdk", "emulator-5554", "server-only")
         self.assertEqual(env["SID_LLM_KEY"], "server-only")
 
     def test_android_env_points_emulator_at_repository_avd(self):
@@ -74,6 +75,42 @@ class MacLauncherTest(unittest.TestCase):
         self.assertEqual(env["ANDROID_HOME"], "/sdk")
         self.assertEqual(env["ANDROID_SDK_ROOT"], "/sdk")
         self.assertTrue(env["ANDROID_AVD_HOME"].endswith("/avd"))
+
+    def test_avd_image_missing_detects_absent_sdk_image(self):
+        launcher = load_launcher()
+        image = "system-images/android-35/google_apis_playstore/arm64-v8a"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            avd = root / "avd" / "sid.avd"
+            avd.mkdir(parents=True)
+            (avd / "config.ini").write_text(f"image.sysdir.1={image}/\n")
+            sdk = root / "sdk"
+            sdk.mkdir()
+            self.assertEqual(launcher.avd_system_image(root / "avd"), image)
+            self.assertEqual(launcher.sdk_package_for_image(image),
+                             "system-images;android-35;google_apis_playstore;arm64-v8a")
+            self.assertTrue(launcher.avd_image_missing(sdk, root / "avd"))
+            target = sdk / image
+            target.mkdir(parents=True)
+            (target / "system.img").write_text("image")
+            self.assertFalse(launcher.avd_image_missing(sdk, root / "avd"))
+
+    def test_choose_emulator_port_skips_busy_pair(self):
+        launcher = load_launcher()
+        busy = {5554, 5555}
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(launcher, "loopback_port_free", side_effect=lambda port: port not in busy):
+            self.assertEqual(launcher.choose_emulator_port(), 5556)
+
+    def test_emulator_console_port_reads_process_arguments(self):
+        launcher = load_launcher()
+        with tempfile.TemporaryDirectory() as d:
+            data = Path(d)
+            (data / "emulator.pid").write_text("123\n")
+            with patch.object(launcher, "DATA", data), \
+                    patch.object(launcher, "output", return_value="qemu-system-aarch64 -avd sid -port 5556 -grpc 8554"):
+                self.assertEqual(launcher.emulator_console_port(), 5556)
+                self.assertEqual(launcher.emulator_serial(), "emulator-5556")
 
     def test_write_token_repairs_permissive_existing_file(self):
         launcher = load_launcher()

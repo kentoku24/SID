@@ -18,7 +18,10 @@ ALLOWED_HOSTS = {h.strip() for h in os.environ.get("SID_ALLOWED_HOSTS", "").spli
 @web.middleware
 async def guard(request, handler):
     # Host check defeats DNS rebinding, Origin check stops other web pages from driving the phone.
-    if ALLOWED_HOSTS and request.host not in ALLOWED_HOSTS:
+    host = request.host
+    if PORT == 80 and ":" not in host:
+        host = f"{host}:80"
+    if ALLOWED_HOSTS and host not in ALLOWED_HOSTS:
         raise web.HTTPForbidden(text="unknown host")
     origin = request.headers.get("Origin")
     if origin and origin.split("://", 1)[-1] != request.host:
