@@ -11,7 +11,12 @@ fi
 cd "$(dirname "$SCRIPT")"
 [ -f .env ] && . ./.env
 PORT=${SID_PORT:-8620}
-IP=$(tailscale ip -4 | head -1)
+COMMAND=${1:-start}
+IP=$(tailscale ip -4 2>/dev/null | head -1)
+if [ -z "$IP" ] && [ "$COMMAND" != stop ] && [ "$COMMAND" != logs ]; then
+  echo "Tailscale IPv4 address not found; start tailscaled or sign in first" >&2
+  exit 1
+fi
 NAME=$(hostname)
 FQDN=$(tailscale whois "$IP" 2>/dev/null | sed -n 's/^[[:space:]]*Name:[[:space:]]*//p' | head -1)
 FQDN=${FQDN%.}
@@ -39,11 +44,12 @@ if [ "$IS_MAC" ]; then
   SID_PORT="$PORT" SID_BIND_HOST="$IP" SID_HOST_NAME="$NAME" SID_HOST_FQDN="$FQDN" \
     SID_LLM_KEY="${SID_LLM_KEY:-}" SID_COMPACT_TOKENS="${SID_COMPACT_TOKENS:-65536}" \
     SID_LLM_URL="${SID_LLM_URL:-http://127.0.0.1:8101/v1}" SID_MODEL="${SID_MODEL:-deepseek-v4.1-flash}" \
-    SID_ANDROID_HOME="${SID_ANDROID_HOME:-}" SID_EMULATOR_GPU="${SID_EMULATOR_GPU:-host}" \
+    SID_ANDROID_HOME="${SID_ANDROID_HOME:-}" SID_ANDROID_IMAGE="${SID_ANDROID_IMAGE:-}" \
+    SID_EMULATOR_GPU="${SID_EMULATOR_GPU:-host}" \
     SID_PCD_PORT="${SID_PCD_PORT:-8765}" SID_PC_CPUS="${SID_PC_CPUS:-}" \
     SID_PC_MEMORY="${SID_PC_MEMORY:-}" SID_PC_PLATFORM="${SID_PC_PLATFORM:-}" \
     SID_GRPC_TARGET="${SID_GRPC_TARGET:-}" \
-    .venv/bin/python sid/mac_launcher.py "${1:-start}"
+    .venv/bin/python sid/mac_launcher.py "$COMMAND"
   exit
 fi
 
@@ -103,7 +109,7 @@ start_linux() {
   echo "SID: http://$NAME:$PORT/  (http://$IP:$PORT/)"
 }
 
-case "${1:-start}" in
+case "$COMMAND" in
   start) start_linux ;;
   stop) docker rm -f sid sid-pc ;;
   restart-pc)

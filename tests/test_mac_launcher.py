@@ -75,6 +75,68 @@ class MacLauncherTest(unittest.TestCase):
         self.assertEqual(env["ANDROID_SDK_ROOT"], "/sdk")
         self.assertTrue(env["ANDROID_AVD_HOME"].endswith("/avd"))
 
+    def test_write_token_repairs_permissive_existing_file(self):
+        launcher = load_launcher()
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "pcd.token"
+            path.write_text("old\n")
+            os.chmod(path, 0o644)
+            launcher.write_token(path, "secret")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.read_text(), "secret\n")
+
+    def test_write_token_refuses_symlink(self):
+        launcher = load_launcher()
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "target"
+            target.write_text("target\n")
+            path = Path(d) / "pcd.token"
+            path.symlink_to(target)
+            with self.assertRaises(OSError):
+                launcher.write_token(path, "secret")
+            self.assertEqual(target.read_text(), "target\n")
+
+    def test_emulator_token_caches_discovery_token(self):
+        launcher = load_launcher()
+        with tempfile.TemporaryDirectory() as d:
+            data = Path(d)
+            pid = os.getpid()
+            (data / "emulator.pid").write_text(f"{pid}\n")
+            discovery = data / "pid.ini"
+            discovery.write_text("grpc.token=abc==\n")
+            with patch.object(launcher, "DATA", data), \
+                    patch.object(launcher, "emulator_alive", return_value=True), \
+                    patch.object(launcher, "discovery_file", return_value=discovery):
+                self.assertEqual(launcher.emulator_token(), "abc==")
+            cached = (data / "emulator-grpc.token").read_text().splitlines()
+            self.assertEqual(cached, [str(pid), launcher.process_stamp(pid), "abc=="])
+            self.assertEqual((data / "emulator-grpc.token").stat().st_mode & 0o777, 0o600)
+
+    def test_emulator_token_uses_cache_for_same_process(self):
+        launcher = load_launcher()
+        with tempfile.TemporaryDirectory() as d:
+            data = Path(d)
+            pid = os.getpid()
+            (data / "emulator.pid").write_text(f"{pid}\n")
+            stamp = launcher.process_stamp(pid)
+            (data / "emulator-grpc.token").write_text(f"{pid}\n{stamp}\ncached\n")
+            with patch.object(launcher, "DATA", data), \
+                    patch.object(launcher, "emulator_alive", return_value=True), \
+                    patch.object(launcher, "discovery_file", return_value=data / "missing.ini"):
+                self.assertEqual(launcher.emulator_token(), "cached")
+
+    def test_emulator_token_rejects_cache_for_other_process(self):
+        launcher = load_launcher()
+        with tempfile.TemporaryDirectory() as d:
+            data = Path(d)
+            pid = os.getpid()
+            (data / "emulator.pid").write_text(f"{pid}\n")
+            (data / "emulator-grpc.token").write_text(f"{pid + 1}\nstamp\ncached\n")
+            with patch.object(launcher, "DATA", data), \
+                    patch.object(launcher, "emulator_alive", return_value=True), \
+                    patch.object(launcher, "discovery_file", return_value=data / "missing.ini"):
+                self.assertEqual(launcher.emulator_token(), "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -150,10 +150,11 @@ def ensure_pc_image():
 
 
 def write_token(path, token):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(token + "\n")
-    os.chmod(path, 0o600)
 
 
 def pc_token():
@@ -277,12 +278,22 @@ def emulator_token():
     pid = pid_from_file(DATA / "emulator.pid")
     if pid is None:
         return ""
+    token = ""
     try:
         for line in discovery_file(pid).read_text().splitlines():
             if line.startswith("grpc.token="):
-                return line.removeprefix("grpc.token=")
+                token = line.removeprefix("grpc.token=")
     except OSError:
         pass
+    if token:
+        write_token(DATA / "emulator-grpc.token", f"{pid}\n{process_stamp(pid)}\n{token}")
+        return token
+    try:
+        cached = (DATA / "emulator-grpc.token").read_text().splitlines()
+    except OSError:
+        return ""
+    if len(cached) == 3 and cached[0] == str(pid) and cached[1] == process_stamp(pid):
+        return cached[2]
     return ""
 
 
@@ -445,7 +456,8 @@ def restart_pc(llm_key=None):
 
 
 def logs():
-    return subprocess.run(["tail", "-f", str(DATA / "emulator.log"), str(DATA / "server.log")]).returncode
+    rc = subprocess.run(["tail", "-f", str(DATA / "emulator.log"), str(DATA / "server.log")]).returncode
+    return 128 - rc if rc < 0 else rc
 
 
 def status():
