@@ -435,6 +435,8 @@ def server_env(grpc_token, pc_port_value, pc_token_value, android_home_value, an
     ip = env.get("SID_BIND_HOST", "")
     name = env.get("SID_HOST_NAME", "")
     fqdn = env.get("SID_HOST_FQDN", "")
+    if not ip:
+        raise RuntimeError("SID_BIND_HOST must be the host Tailscale IPv4 address")
     if llm_key is None:
         llm_key = env.get("SID_LLM_KEY", "")
     env.update({
@@ -527,6 +529,8 @@ def stop():
 
 
 def restart_pc(llm_key=None):
+    if server_alive() and not os.environ.get("SID_BIND_HOST"):
+        raise RuntimeError("Tailscale IPv4 address not found; restart-pc would restart the SID server")
     ensure_pc_image()
     remove_pc()
     ensure_directories()

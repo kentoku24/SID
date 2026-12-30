@@ -65,9 +65,24 @@ class MacLauncherTest(unittest.TestCase):
 
     def test_server_env_explicit_key_overrides_launcher_environment(self):
         launcher = load_launcher()
-        with patch.dict(os.environ, {"SID_LLM_KEY": "launcher-copy"}, clear=True):
+        with patch.dict(os.environ, {"SID_BIND_HOST": "100.64.0.1", "SID_LLM_KEY": "launcher-copy"}, clear=True):
             env = launcher.server_env("grpc-token", "8765", "pc-token", "/sdk", "emulator-5554", "server-only")
         self.assertEqual(env["SID_LLM_KEY"], "server-only")
+
+    def test_server_env_requires_tailscale_bind_host(self):
+        launcher = load_launcher()
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(RuntimeError):
+                launcher.server_env("grpc-token", "8765", "pc-token", "/sdk", "emulator-5554")
+
+    def test_restart_pc_without_bind_host_fails_before_lifecycle_changes(self):
+        launcher = load_launcher()
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(launcher, "server_alive", return_value=True), \
+                patch.object(launcher, "ensure_pc_image") as ensure_pc_image:
+            with self.assertRaises(RuntimeError):
+                launcher.restart_pc()
+        ensure_pc_image.assert_not_called()
 
     def test_android_env_points_emulator_at_repository_avd(self):
         launcher = load_launcher()
