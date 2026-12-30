@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import time
+import uuid
 import zoneinfo
 
 import aiohttp
@@ -26,6 +27,15 @@ LLM_URL = os.environ.get("SID_LLM_URL", "http://host.docker.internal:8101/v1")
 LLM_KEY = os.environ.get("SID_LLM_KEY", "")
 MODEL = os.environ.get("SID_MODEL", "deepseek-v4.1-flash")
 MAX_STEPS = int(os.environ.get("SID_MAX_STEPS", "60"))
+
+
+def llm_headers(session):
+    headers = {"Authorization": f"Bearer {LLM_KEY}", "User-Agent": "SID/1.0"}
+    if "opencode.ai" in LLM_URL:
+        headers["x-opencode-session"] = session
+    return headers
+
+
 SPARSE = 5  # fewer UI elements than this: attach a screenshot automatically
 COMPACT_AT = int(os.environ.get("SID_COMPACT_TOKENS", "65536"))
 KEEP_TAIL = COMPACT_AT // 6  # tokens of the newest turns kept verbatim
@@ -142,6 +152,7 @@ class Agent:
         self.counted = 0  # number of messages included in prompt_tokens
         self.goal = ""
         self.live = {}  # the reply being generated right now: {"think"/"answer"/"call": text so far}
+        self.llm_session = "ses_" + uuid.uuid4().hex
 
     @property
     def running(self):
@@ -185,6 +196,7 @@ class Agent:
         self.stop()
         self.messages, self.screen, self.inbox, self.log, self.prompt_tokens = [], [], [], [], 0
         self.counted, self.goal, self.live = 0, "", {}
+        self.llm_session = "ses_" + uuid.uuid4().hex
         for screen in self.screens.values():
             screen.forget()
         for q in self.listeners:
@@ -352,7 +364,7 @@ class Agent:
                 self.clear_live()  # drop the partial output of a failed attempt
                 try:
                     async with http.post(f"{LLM_URL}/chat/completions", json=body,
-                                         headers={"Authorization": f"Bearer {LLM_KEY}"}) as r:
+                                         headers=llm_headers(self.llm_session)) as r:
                         if r.status == 200:
                             return await self._read_stream(r)
                         err = f"LLM HTTP {r.status}: {(await r.text())[:300]}"
