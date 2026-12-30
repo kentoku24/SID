@@ -38,8 +38,6 @@ SID_LLM_KEY=your-api-key
 # SID_MODEL=deepseek-v4.1-flash
 ```
 
-OpenCode Go also works: set `SID_LLM_URL=https://opencode.ai/inference/go/openai/v1` and a Console API key. SID sends the stable `x-opencode-session` header it requires.
-
 Then:
 
 ```sh
