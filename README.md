@@ -30,6 +30,8 @@ SID_LLM_URL=http://host.docker.internal:8101/v1   # default
 SID_MODEL=deepseek-v4.1-flash                     # default
 ```
 
+OpenCode Go also works: set `SID_LLM_URL=https://opencode.ai/inference/go/openai/v1` and a Console API key. SID sends the stable `x-opencode-session` header it requires.
+
 Then:
 
 ```sh
