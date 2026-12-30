@@ -445,7 +445,7 @@ def restart_pc(llm_key=None):
 
 
 def logs():
-    subprocess.run(["tail", "-f", str(DATA / "emulator.log"), str(DATA / "server.log")])
+    return subprocess.run(["tail", "-f", str(DATA / "emulator.log"), str(DATA / "server.log")]).returncode
 
 
 def status():
@@ -476,7 +476,7 @@ def main(argv):
         elif action == "restart-pc":
             restart_pc(llm_key)
         elif action == "logs":
-            logs()
+            return logs()
         elif action == "status":
             status()
         else:
