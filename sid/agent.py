@@ -17,6 +17,7 @@ import os
 import time
 import uuid
 import zoneinfo
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -31,7 +32,8 @@ MAX_STEPS = int(os.environ.get("SID_MAX_STEPS", "60"))
 
 def llm_headers(session):
     headers = {"Authorization": f"Bearer {LLM_KEY}", "User-Agent": "SID/1.0"}
-    if "opencode.ai" in LLM_URL:
+    host = urlsplit(LLM_URL).hostname or ""
+    if host == "opencode.ai" or host.endswith(".opencode.ai"):
         headers["x-opencode-session"] = session
     return headers
 

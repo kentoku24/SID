@@ -12,11 +12,24 @@ from agent import Agent, llm_headers
 
 class AgentLlmHeaderTest(unittest.TestCase):
     def test_opencode_session_header_is_provider_specific(self):
-        with patch("agent.LLM_URL", "https://opencode.ai/inference/go/openai/v1"), patch("agent.LLM_KEY", "test-key"):
-            headers = llm_headers("ses_test")
-            self.assertEqual(headers["x-opencode-session"], "ses_test")
-        with patch("agent.LLM_URL", "http://127.0.0.1:8101/v1"), patch("agent.LLM_KEY", "test-key"):
-            self.assertNotIn("x-opencode-session", llm_headers("ses_test"))
+        positive = [
+            "https://opencode.ai/inference/go/openai/v1",
+            "https://OPENCODE.AI/inference/go/openai/v1",
+            "https://api.opencode.ai/inference/go/openai/v1",
+        ]
+        for url in positive:
+            with self.subTest(url=url), patch("agent.LLM_URL", url), patch("agent.LLM_KEY", "test-key"):
+                self.assertEqual(llm_headers("ses_test")["x-opencode-session"], "ses_test")
+
+        negative = [
+            "http://127.0.0.1:8101/v1",
+            "https://example.com/proxy/opencode.ai/v1",
+            "https://evilopencode.ai/inference/go/openai/v1",
+            "https://opencode.ai.evil.example/inference/go/openai/v1",
+        ]
+        for url in negative:
+            with self.subTest(url=url), patch("agent.LLM_URL", url), patch("agent.LLM_KEY", "test-key"):
+                self.assertNotIn("x-opencode-session", llm_headers("ses_test"))
 
 
 class AgentLlmTest(unittest.IsolatedAsyncioTestCase):
