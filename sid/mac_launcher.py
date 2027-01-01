@@ -482,7 +482,63 @@ def start_server(llm_key=None):
         raise RuntimeError("SID server failed to start")
 
 
+# ---- watchdog: restarts the host processes when they die ----
+def watchdog_alive():
+    return pid_matches(DATA / "watchdog.pid", "mac_launcher.py watchdog")
+
+
+def watchdog_log(message):
+    print(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} watchdog: {message}", flush=True)
+
+
+def watchdog_step(llm_key=None):
+    """One supervision pass. The emulator allocates a new gRPC port and token every time it
+    starts, so the server cannot survive an emulator restart: it goes down with it."""
+    if emulator_alive():
+        if not server_alive():
+            watchdog_log("the server is down; restarting it")
+            start_server(llm_key)
+        return
+    watchdog_log("the emulator is down; restarting it and the server")
+    start_emulator()
+    if server_alive():
+        signal_pid_file(DATA / "server.pid", signal.SIGTERM)
+        stop_pid_file(DATA / "server.pid", server_alive)
+    start_server(llm_key)
+
+
+def watchdog_loop(llm_key=None):
+    pid = pid_from_file(DATA / "watchdog.pid")
+    if watchdog_alive() and pid is not None and pid != os.getpid():
+        return  # another watchdog is already supervising
+    write_pid_file(DATA / "watchdog.pid", os.getpid())
+    while True:
+        time.sleep(5)
+        try:
+            watchdog_step(llm_key)
+        except Exception as e:  # the supervisor must not die together with the supervised
+            watchdog_log(f"error: {type(e).__name__}: {e}")
+
+
+def start_watchdog(llm_key=None):
+    if watchdog_alive():
+        return
+    rotate_log(DATA / "watchdog.log")
+    prune_logs("watchdog")
+    env = os.environ.copy()
+    if llm_key is not None:
+        env["SID_LLM_KEY"] = llm_key
+    with open(DATA / "watchdog.log", "ab", buffering=0) as log:
+        process = subprocess.Popen([sys.executable, "-u", str(ROOT / "sid/mac_launcher.py"), "watchdog"],
+                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                   env=env, start_new_session=True)
+    write_pid_file(DATA / "watchdog.pid", process.pid)
+
+
 def stop_processes():
+    if watchdog_alive():
+        signal_pid_file(DATA / "watchdog.pid", signal.SIGTERM)
+    stop_pid_file(DATA / "watchdog.pid", watchdog_alive)  # first, or it restarts what stop kills
     if server_alive():
         signal_pid_file(DATA / "server.pid", signal.SIGTERM)
     if emulator_alive():
@@ -520,6 +576,7 @@ def start(llm_key=None):
     start_pc()
     start_emulator()
     start_server(llm_key)
+    start_watchdog(llm_key)
     print("SID: " + host_url())
 
 
@@ -532,12 +589,17 @@ def restart_pc(llm_key=None):
     if server_alive() and not os.environ.get("SID_BIND_HOST"):
         raise RuntimeError("Tailscale IPv4 address not found; restart-pc would restart the SID server")
     ensure_pc_image()
+    port_before, token_before = pc_port(), pc_token()
     remove_pc()
     ensure_directories()
     start_pc()
-    if server_alive():
-        signal_pid_file(DATA / "server.pid", signal.SIGTERM)
-        stop_pid_file(DATA / "server.pid", server_alive)
+    if not server_alive():
+        return
+    if pc_port() == port_before and pc_token() == token_before:
+        return  # the server still reaches the PC the same way: keep the conversation
+    signal_pid_file(DATA / "server.pid", signal.SIGTERM)
+    stop_pid_file(DATA / "server.pid", server_alive)
+    if not watchdog_alive():  # otherwise the watchdog brings the server back within seconds
         start_server(llm_key)
 
 
@@ -549,6 +611,7 @@ def logs():
 def status():
     print(f"emulator: {'running' if emulator_alive() else 'stopped'}", flush=True)
     print(f"server: {'running' if server_alive() else 'stopped'}", flush=True)
+    print(f"watchdog: {'running' if watchdog_alive() else 'stopped'}", flush=True)
     subprocess.run(["docker", "ps", "-a", "--filter", "name=^sid-pc$"])
     port = os.environ.get("SID_PORT", "8620")
     ip = os.environ.get("SID_BIND_HOST", "")
@@ -574,6 +637,8 @@ def main(argv):
             start(llm_key)
         elif action == "restart-pc":
             restart_pc(llm_key)
+        elif action == "watchdog":  # internal: the supervisor process started by start
+            watchdog_loop(llm_key)
         elif action == "logs":
             return logs()
         elif action == "status":

@@ -113,7 +113,7 @@ This has been tested with the real model at a threshold of 6000 tokens, not yet 
 ## Known issues
 
 - On Linux the emulator has crashed with a segmentation fault from time to time, for example on Play Store pages. It runs there with `-gpu swangle -feature -Vulkan`. Eight tries on a failing page passed after the change, but the root cause is unknown. After a crash the container restarts by itself, the conversation is lost, and earlier emulator logs are kept in `data/`.
-- On macOS the emulator and web server are unsupervised host processes. If either exits, run `./run.sh restart`; the virtual-PC container is still restarted by Docker.
+- On macOS a watchdog process restarts the emulator and the web server when they exit. Because the emulator allocates a new gRPC port and token on every start, the server is restarted along with it, and the conversation is lost either way, as on Linux. The watchdog logs to `data/watchdog.log` and is itself unsupervised; `./run.sh stop` stops it first.
 - If the model server runs out of GPU memory, SID retries. If errors persist, check the model server.
 
 ## Virtual PC
@@ -125,4 +125,4 @@ A second container (`sid-pc`) runs an XFCE desktop (1280x800) with Blender, Fire
 - Rendering is done on the CPU (Mesa llvmpipe, Cycles on CPU). The container is limited to 16 CPUs and 32 GB by default, capped to what Docker reports as available; override with `SID_PC_CPUS` and `SID_PC_MEMORY` in `.env`.
 - On Linux SID reaches it over a Unix socket in `data/pcsock/`, so it publishes no port. On macOS Unix sockets cannot cross the Docker Desktop VM boundary, so it listens on `127.0.0.1:8765` with a random bearer token in `data/pcd.token` instead.
 - **The agent can run any command inside this container**, which has network access, including to services on the host that listen on all interfaces. Nothing from the host is mounted except `pchome/` and the socket directory.
-- `./run.sh restart` leaves a running PC alone. Use `./run.sh restart-pc` to recreate it (unsaved work is lost). On macOS this also restarts a running host server so a changed `SID_PCD_PORT` is applied consistently.
+- `./run.sh restart` leaves a running PC alone. Use `./run.sh restart-pc` to recreate it (unsaved work is lost). On macOS the host server is restarted only when the PC port or token actually changed, so the conversation usually survives `restart-pc`.
