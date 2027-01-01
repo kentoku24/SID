@@ -20,8 +20,10 @@ import zoneinfo
 import aiohttp
 
 import memory
+from paths import ROOT
 from screen import Screen
 
+DATA_DIR = ROOT / "data"
 LLM_URL = os.environ.get("SID_LLM_URL", "http://host.docker.internal:8101/v1")
 LLM_KEY = os.environ.get("SID_LLM_KEY", "")
 MODEL = os.environ.get("SID_MODEL", "deepseek-v4.1-flash")
@@ -44,7 +46,7 @@ with its position on the screen in 0-1000 coordinates. Combine them with the ear
 inside a rectangle, map its position within the crop onto that x/y range.
 Coordinates are 0-1000 on both axes (0,0 = top left, 1000,1000 = bottom right), whatever the pixel size.
 
-The PC (tools starting with pc_, and blender_python) is an Ubuntu XFCE desktop, 1280x800, with Blender 4.5, Firefox, a
+The PC (tools starting with pc_, and blender_python) is an Ubuntu XFCE desktop, 1280x800, with Blender, Firefox, a
 terminal and Python. You and the user share it; its home directory is /home/sid. Use the PC for work a phone is bad at.
 - Prefer pc_run (shell) and blender_python over clicking: they are faster and exact. Use pc_click/pc_type/pc_key for
   what only the GUI can do, and take a pc_screenshot to check visual results.
@@ -150,8 +152,8 @@ class Agent:
     def emit(self, kind, text=""):
         event = {"kind": kind, "text": text, "t": time.time()}
         self.log = (self.log + [event])[-500:]
-        os.makedirs("/app/data", exist_ok=True)
-        with open("/app/data/history.jsonl", "a") as f:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with open(DATA_DIR / "history.jsonl", "a") as f:
             f.write(json.dumps(event, ensure_ascii=False) + "\n")
         for q in self.listeners:
             q.put_nowait(event)

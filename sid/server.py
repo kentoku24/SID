@@ -9,6 +9,7 @@ import memory
 from agent import Agent
 from device import KEYS, Device
 from pc import PC
+from paths import ROOT
 
 PORT = int(os.environ.get("SID_PORT", "8620"))
 ALLOWED_HOSTS = {h.strip() for h in os.environ.get("SID_ALLOWED_HOSTS", "").split(",") if h.strip()}
@@ -17,7 +18,10 @@ ALLOWED_HOSTS = {h.strip() for h in os.environ.get("SID_ALLOWED_HOSTS", "").spli
 @web.middleware
 async def guard(request, handler):
     # Host check defeats DNS rebinding, Origin check stops other web pages from driving the phone.
-    if ALLOWED_HOSTS and request.host not in ALLOWED_HOSTS:
+    host = request.host
+    if PORT == 80 and ":" not in host:
+        host = f"{host}:80"
+    if ALLOWED_HOSTS and host not in ALLOWED_HOSTS:
         raise web.HTTPForbidden(text="unknown host")
     origin = request.headers.get("Origin")
     if origin and origin.split("://", 1)[-1] != request.host:
@@ -26,7 +30,7 @@ async def guard(request, handler):
 
 
 async def index(request):
-    return web.FileResponse("/app/web/index.html", headers={"Cache-Control": "no-cache"})
+    return web.FileResponse(ROOT / "web" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 async def pc_shot(request):
@@ -141,7 +145,7 @@ def main():
     app.add_routes([web.get("/", index), web.get("/shot.jpg", shot), web.get("/state", state), web.get("/memory", memory_search),
                     web.get("/ws/screen", screen_ws),
                     web.get("/ws/screen/pc", screen_ws), web.get("/pc.jpg", pc_shot), web.get("/ws/control", control_ws)])
-    web.run_app(app, host="0.0.0.0", port=PORT, access_log=None)
+    web.run_app(app, host=os.environ.get("SID_BIND_HOST", "0.0.0.0"), port=PORT, access_log=None)
 
 
 if __name__ == "__main__":

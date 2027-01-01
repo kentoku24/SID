@@ -12,8 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     libgl1 libegl1 libgl1-mesa-dri libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6 \
  && rm -rf /var/lib/apt/lists/*
 ARG BLENDER=4.5.18
-RUN curl -fsSL https://download.blender.org/release/Blender4.5/blender-$BLENDER-linux-x64.tar.xz | tar -xJ -C /opt \
- && mv /opt/blender-$BLENDER-linux-x64 /opt/blender && ln -s /opt/blender/blender /usr/local/bin/blender
+RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      curl -fsSL https://download.blender.org/release/Blender4.5/blender-$BLENDER-linux-x64.tar.xz | tar -xJ -C /opt \
+      && mv /opt/blender-$BLENDER-linux-x64 /opt/blender && ln -s /opt/blender/blender /usr/local/bin/blender; \
+    else \
+      apt-get update && apt-get install -y --no-install-recommends blender && rm -rf /var/lib/apt/lists/*; \
+    fi
 # the container runs as the host user's uid, which needs a passwd entry
 RUN chmod 666 /etc/passwd
 COPY start.sh pcd.py blender_bridge.py /opt/sid/

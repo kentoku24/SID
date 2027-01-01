@@ -10,7 +10,9 @@ import time
 import unicodedata
 from pathlib import Path
 
-ROOT = Path(os.environ.get("SID_MEMORY_DIR", "/app/data/memory"))
+from paths import ROOT as REPO
+
+ROOT = Path(os.environ.get("SID_MEMORY_DIR", REPO / "data" / "memory"))
 
 
 def save(task: str, bullets: list[str], transcript: str) -> str:
