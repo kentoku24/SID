@@ -227,5 +227,114 @@ class MacLauncherTest(unittest.TestCase):
                 self.assertEqual(launcher.emulator_token(), "")
 
 
+    def test_watchdog_step_restarts_dead_server(self):
+        launcher = load_launcher()
+        with patch.object(launcher, "emulator_alive", return_value=True), \
+                patch.object(launcher, "server_alive", return_value=False), \
+                patch.object(launcher, "start_server") as start_server, \
+                patch.object(launcher, "start_emulator") as start_emulator:
+            launcher.watchdog_step("key")
+        start_server.assert_called_once_with("key")
+        start_emulator.assert_not_called()
+
+    def test_watchdog_step_emulator_restart_takes_server_down(self):
+        launcher = load_launcher()
+        with patch.object(launcher, "emulator_alive", return_value=False), \
+                patch.object(launcher, "server_alive", return_value=True), \
+                patch.object(launcher, "start_emulator") as start_emulator, \
+                patch.object(launcher, "signal_pid_file") as signal_pid_file, \
+                patch.object(launcher, "stop_pid_file"), \
+                patch.object(launcher, "start_server") as start_server:
+            launcher.watchdog_step("key")
+        start_emulator.assert_called_once_with()
+        signal_pid_file.assert_called_once()
+        start_server.assert_called_once_with("key")
+
+    def test_watchdog_step_leaves_healthy_system_alone(self):
+        launcher = load_launcher()
+        with patch.object(launcher, "emulator_alive", return_value=True), \
+                patch.object(launcher, "server_alive", return_value=True), \
+                patch.object(launcher, "start_server") as start_server, \
+                patch.object(launcher, "start_emulator") as start_emulator:
+            launcher.watchdog_step("key")
+        start_server.assert_not_called()
+        start_emulator.assert_not_called()
+
+    def test_stop_processes_signals_watchdog_before_server(self):
+        launcher = load_launcher()
+        signaled = []
+        with patch.object(launcher, "watchdog_alive", return_value=True), \
+                patch.object(launcher, "server_alive", return_value=True), \
+                patch.object(launcher, "emulator_alive", return_value=False), \
+                patch.object(launcher, "signal_pid_file", side_effect=lambda path, sig: signaled.append(path.name)), \
+                patch.object(launcher, "stop_pid_file"):
+            launcher.stop_processes()
+        self.assertEqual(signaled, ["watchdog.pid", "server.pid"])
+
+    def test_restart_pc_keeps_server_when_connection_is_unchanged(self):
+        launcher = load_launcher()
+        with patch.dict(os.environ, {"SID_BIND_HOST": "100.64.0.1"}, clear=True), \
+                patch.object(launcher, "server_alive", return_value=True), \
+                patch.object(launcher, "ensure_pc_image"), \
+                patch.object(launcher, "remove_pc"), \
+                patch.object(launcher, "ensure_directories"), \
+                patch.object(launcher, "start_pc"), \
+                patch.object(launcher, "pc_port", return_value="8765"), \
+                patch.object(launcher, "pc_token", return_value="token"), \
+                patch.object(launcher, "signal_pid_file") as signal_pid_file, \
+                patch.object(launcher, "start_server") as start_server:
+            launcher.restart_pc()
+        signal_pid_file.assert_not_called()
+        start_server.assert_not_called()
+
+    def test_restart_pc_restarts_server_when_connection_changes(self):
+        launcher = load_launcher()
+        with patch.dict(os.environ, {"SID_BIND_HOST": "100.64.0.1"}, clear=True), \
+                patch.object(launcher, "server_alive", return_value=True), \
+                patch.object(launcher, "ensure_pc_image"), \
+                patch.object(launcher, "remove_pc"), \
+                patch.object(launcher, "ensure_directories"), \
+                patch.object(launcher, "start_pc"), \
+                patch.object(launcher, "pc_port", side_effect=["8765", "8766"]), \
+                patch.object(launcher, "pc_token", return_value="token"), \
+                patch.object(launcher, "signal_pid_file") as signal_pid_file, \
+                patch.object(launcher, "stop_pid_file"), \
+                patch.object(launcher, "watchdog_alive", return_value=False), \
+                patch.object(launcher, "start_server") as start_server:
+            launcher.restart_pc()
+        signal_pid_file.assert_called_once()
+        start_server.assert_called_once()
+
+    def test_restart_pc_changed_connection_defers_to_watchdog(self):
+        launcher = load_launcher()
+        with patch.dict(os.environ, {"SID_BIND_HOST": "100.64.0.1"}, clear=True), \
+                patch.object(launcher, "server_alive", return_value=True), \
+                patch.object(launcher, "ensure_pc_image"), \
+                patch.object(launcher, "remove_pc"), \
+                patch.object(launcher, "ensure_directories"), \
+                patch.object(launcher, "start_pc"), \
+                patch.object(launcher, "pc_port", side_effect=["8765", "8766"]), \
+                patch.object(launcher, "pc_token", return_value="token"), \
+                patch.object(launcher, "signal_pid_file"), \
+                patch.object(launcher, "stop_pid_file"), \
+                patch.object(launcher, "watchdog_alive", return_value=True), \
+                patch.object(launcher, "start_server") as start_server:
+            launcher.restart_pc()
+        start_server.assert_not_called()
+
+    def test_start_launches_watchdog(self):
+        launcher = load_launcher()
+        with patch.object(launcher, "ensure_directories"), \
+                patch.object(launcher, "setup_android"), \
+                patch.object(launcher, "ensure_pc_image"), \
+                patch.object(launcher, "start_pc"), \
+                patch.object(launcher, "start_emulator"), \
+                patch.object(launcher, "start_server"), \
+                patch.object(launcher, "start_watchdog") as start_watchdog, \
+                patch.object(launcher, "host_url", return_value="url"):
+            launcher.start("key")
+        start_watchdog.assert_called_once_with("key")
+
+
 if __name__ == "__main__":
     unittest.main()
